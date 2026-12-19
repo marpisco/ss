@@ -1,7 +1,84 @@
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import worker from "../src/index";
 
 const TABLES = ["files", "links", "upload_tokens", "sessions", "oidc_flows", "pending_purges"];
 
 export async function resetDb(): Promise<void> {
   await env.DB.batch(TABLES.map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  await resetCache();
 }
+
+async function resetCache(): Promise<void> {
+  const cache = caches.default;
+  for (const host of ["ss.nvld.dev", "cdn.marcopisco.com"]) {
+    for (const n of ["Pub1.png", "Txt1.txt", "Vid1.webm", "Aud1.mp3", "Big1.zip", "A.png"]) {
+      await cache.delete(new Request(`https://${host}/view/${n}`));
+    }
+  }
+}
+
+export const OWNER = "usr_01TESTOWNER0000000000000000";
+
+export type SeedFile = {
+  name: string;
+  type?: string;
+  body?: string | Uint8Array;
+  originalName?: string;
+  status?: "pending" | "ready";
+  passwordHash?: string | null;
+  maxViews?: number | null;
+  views?: number;
+  ownerId?: string;
+  deletesAt?: number | null;
+  createdAt?: number;
+  noObject?: boolean;
+};
+
+/** Inserts a file row and its R2 object (ss-private when protected, else ss-files). */
+export async function seedFile(f: SeedFile): Promise<void> {
+  const body = f.body ?? "data";
+  const isPrivate = (f.passwordHash ?? null) !== null || (f.maxViews ?? null) !== null;
+  const size = typeof body === "string" ? new TextEncoder().encode(body).length : body.length;
+  await env.DB.prepare(
+    `INSERT INTO files (name, owner_id, original_name, type, size, private, status, views, created_at, deletes_at, password_hash, max_views)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(f.name, f.ownerId ?? OWNER, f.originalName ?? f.name, f.type ?? "image/png", size, isPrivate ? 1 : 0,
+      f.status ?? "ready", f.views ?? 0, f.createdAt ?? 1000, f.deletesAt ?? null, f.passwordHash ?? null, f.maxViews ?? null)
+    .run();
+  if (f.noObject) return;
+  await (isPrivate ? env.PRIVATE : env.FILES).put(f.name, body, {
+    httpMetadata: { contentType: f.type ?? "image/png", contentDisposition: 'inline; filename="x"' },
+  });
+}
+
+let ipCounter = 0;
+
+export async function call(url: string, init?: RequestInit): Promise<Response> {
+  const ctx = createExecutionContext();
+  const req = new Request(url, init);
+  // every call comes from its own address so the password rate limiter does not leak between tests
+  if (!req.headers.has("cf-connecting-ip")) req.headers.set("cf-connecting-ip", `198.51.100.${++ipCounter % 250}`);
+  const res = await worker.fetch(req, env, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+export const fileRow = (name: string) =>
+  env.DB.prepare("SELECT * FROM files WHERE name=?").bind(name).first<Record<string, unknown>>();
+export const linkRow = (code: string) =>
+  env.DB.prepare("SELECT * FROM links WHERE code=?").bind(code).first<Record<string, unknown>>();
+
+export async function seedLink(l: { code: string; vanity?: string | null; destination?: string; passwordHash?: string | null; maxViews?: number | null; enabled?: boolean; views?: number }): Promise<void> {
+  const isPrivate = (l.passwordHash ?? null) !== null || (l.maxViews ?? null) !== null;
+  await env.DB.prepare(
+    `INSERT INTO links (code, vanity, destination, owner_id, private, enabled, views, created_at, password_hash, max_views)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1000, ?, ?)`,
+  ).bind(l.code, l.vanity ?? null, l.destination ?? "https://example.com/x", OWNER, isPrivate ? 1 : 0,
+    l.enabled === false ? 0 : 1, l.views ?? 0, l.passwordHash ?? null, l.maxViews ?? null).run();
+}
+
+export const ZIPLINE_HASH =
+  "$argon2id$v=19$m=65536,t=3,p=4$dTa5NzHGVMUNfneDlTPp7A$9RJPRKnR4L/l7DdizEQwyDCADWzeslb5dymj3RZMNU8";
+export const ZIPLINE_PASSWORD = "zipline-pass";

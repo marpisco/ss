@@ -18,7 +18,7 @@ function securityHeaders(env: Env): Record<string, string> {
   const issuer = new URL(env.OIDC_ISSUER).origin;
   return {
     "content-security-policy":
-      `default-src 'none'; img-src ${files} data:; media-src ${files}; style-src 'self'; font-src 'self'; ` +
+      `default-src 'none'; img-src 'self' ${files} data:; media-src 'self' ${files}; style-src 'self'; font-src 'self'; ` +
       `form-action 'self' ${issuer}; base-uri 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",

@@ -1,9 +1,11 @@
+import { handleShare } from "./routes/share";
+import { handleUnlock } from "./routes/unlock";
 import { matchRoute } from "./router";
 import { errorPage } from "./views/errors";
 
 const ROBOTS = "User-agent: *\nDisallow: /\n";
 
-async function route(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   const r = matchRoute(url.host, request.method, url.pathname, env.CDN_HOST);
   switch (r.kind) {
@@ -11,6 +13,15 @@ async function route(request: Request, env: Env, _ctx: ExecutionContext): Promis
       return new Response(ROBOTS, {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
       });
+    case "u":
+    case "view":
+    case "raw":
+    case "go":
+      return handleShare(r, request, env, ctx);
+    case "viewUnlock":
+    case "viewFile":
+    case "goUnlock":
+      return handleUnlock(r, request, env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }

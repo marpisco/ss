@@ -1,0 +1,112 @@
+import { TEXT_PREVIEW_BYTES } from "../config";
+import { addView, consumeView, findReady, type FileRow } from "../db/files";
+import { addLinkView, consumeLinkView, findEnabledLink } from "../db/links";
+import { htmlResponse, NO_STORE, redirect } from "../lib/http";
+import { previewKind } from "../lib/mime";
+import { hasUnlock, makeUnlockCookie } from "../lib/unlock";
+import type { ValueRoute } from "../router";
+import { errorPage } from "../views/errors";
+import { passwordPage } from "../views/password";
+import { renderViewPage, type TextPreview } from "../views/view";
+
+const notFound = (env: Env) => errorPage(env, 404, "not found", "There is nothing at this address.");
+
+export const VIEW_CACHE_CONTROL = "public, max-age=60, s-maxage=600";
+
+async function readTextPreview(bucket: R2Bucket, f: FileRow): Promise<TextPreview | null> {
+  if (previewKind(f.type) !== "text") return null;
+  const obj = await bucket.get(f.name, { range: { offset: 0, length: TEXT_PREVIEW_BYTES } });
+  if (!obj) return null;
+  return {
+    text: new TextDecoder("utf-8").decode(await obj.arrayBuffer()),
+    truncated: f.size > TEXT_PREVIEW_BYTES,
+  };
+}
+
+async function viewPublic(file: FileRow, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const html = renderViewPage(
+    env, file, await readTextPreview(env.FILES, file), `${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`,
+  );
+  const res = htmlResponse(html, 200, env, { "cache-control": VIEW_CACHE_CONTROL });
+  if (request.method !== "HEAD") {
+    ctx.waitUntil(caches.default.put(cacheKey(request), res.clone()));
+    ctx.waitUntil(addView(env.DB, file.name));
+  }
+  res.headers.set("x-ss-cache", "miss");
+  return res;
+}
+
+async function viewProtected(file: FileRow, request: Request, env: Env): Promise<Response> {
+  const target = { kind: "f", key: file.name, passwordHash: file.passwordHash } as const;
+  const now = Date.now();
+  if (file.passwordHash && !(await hasUnlock(request, env, target, now))) {
+    return passwordPage(env, { action: `/view/${file.name}`, subject: "this file" });
+  }
+  if (request.method === "HEAD") {
+    return file.maxViews !== null && file.views >= file.maxViews ? notFound(env) : new Response(null, { headers: { "cache-control": NO_STORE } });
+  }
+  if (!(await consumeView(env.DB, file.name))) return notFound(env);
+  const html = renderViewPage(env, file, await readTextPreview(env.PRIVATE, file), `/view/${file.name}/file`);
+  const headers = new Headers({ "cache-control": NO_STORE });
+  if (!file.passwordHash) headers.append("set-cookie", await makeUnlockCookie(env, target, now));
+  return htmlResponse(html, 200, env, headers);
+}
+
+/** The cache key ignores the query string, so tracking parameters share one entry. */
+function cacheKey(request: Request): Request {
+  const url = new URL(request.url);
+  url.search = "";
+  return new Request(url.toString(), { method: "GET" });
+}
+
+async function handleView(name: string, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const hit = await caches.default.match(cacheKey(request));
+  if (hit) {
+    if (request.method !== "HEAD") ctx.waitUntil(addView(env.DB, name));
+    const out = new Response(hit.body, hit);
+    out.headers.set("x-ss-cache", "hit");
+    return out;
+  }
+  const file = await findReady(env.DB, name);
+  if (!file) return notFound(env);
+  return file.private ? viewProtected(file, request, env) : viewPublic(file, request, env, ctx);
+}
+
+async function handleGo(code: string, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const link = await findEnabledLink(env.DB, code);
+  if (!link) return notFound(env);
+  const target = { kind: "l", key: link.code, passwordHash: link.passwordHash } as const;
+  if (link.passwordHash && !(await hasUnlock(request, env, target, Date.now()))) {
+    return passwordPage(env, { action: `/go/${code}`, subject: "this link" });
+  }
+  if (link.private) {
+    if (request.method !== "HEAD" && !(await consumeLinkView(env.DB, link.id))) return notFound(env);
+  } else if (request.method !== "HEAD") {
+    ctx.waitUntil(addLinkView(env.DB, link.id));
+  }
+  return redirect(link.destination, 302, { "cache-control": "no-store" });
+}
+
+export async function handleShare(
+  route: ValueRoute,
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  switch (route.kind) {
+    case "view": return handleView(route.value, request, env, ctx);
+    case "go": return handleGo(route.value, request, env, ctx);
+    case "u": {
+      const file = await findReady(env.DB, route.value);
+      return file ? redirect(`/view/${route.value}`, 302, { "cache-control": "no-store" }) : notFound(env);
+    }
+    case "raw": {
+      const file = await findReady(env.DB, route.value);
+      if (!file || file.private) return notFound(env);
+      return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(route.value)}`, 301, {
+        "cache-control": "public, max-age=86400",
+      });
+    }
+    default: return notFound(env);
+  }
+}

@@ -1,7 +1,9 @@
 import { isValidName } from "./lib/names";
 
+export type ValueRoute = { kind: "u" | "view" | "raw" | "go" | "viewUnlock" | "viewFile" | "goUnlock"; value: string };
+
 export type Route =
-  | { kind: "u" | "view" | "raw" | "go" | "viewUnlock" | "viewFile" | "goUnlock"; value: string }
+  | ValueRoute
   | { kind: "upload" | "shorten" | "login" | "callback" | "logout" | "root" | "robots" | "notFound" }
   | { kind: "dashboard"; path: string };
 
