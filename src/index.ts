@@ -1,3 +1,4 @@
+import { handleCallback, handleLogin, handleLogout } from "./routes/auth";
 import { handleShorten } from "./routes/shorten";
 import { handleUpload } from "./routes/upload";
 import { handleShare } from "./routes/share";
@@ -28,6 +29,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return handleUpload(request, env, ctx);
     case "shorten":
       return handleShorten(request, env);
+    case "login":
+      return handleLogin(request, env);
+    case "callback":
+      return handleCallback(request, env);
+    case "logout":
+      return handleLogout(request, env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }
