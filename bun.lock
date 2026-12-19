@@ -5,12 +5,13 @@
     "": {
       "name": "ss",
       "dependencies": {
-        "hash-wasm": "^4.13.0",
+        "argon2-wasm-edge": "^1.0.23",
         "jose": "^6.3.1",
       },
       "devDependencies": {
         "@cloudflare/vitest-plugin": "^1.13.0",
         "@cloudflare/workers-types": "^5.20261217.1",
+        "hash-wasm": "^4.13.0",
         "typescript": "^7.1.2",
         "vitest": "^4.1.0",
         "wrangler": "^4.176.0",
@@ -277,6 +278,8 @@
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 
     "agentkeepalive": ["agentkeepalive@4.6.0", "", { "dependencies": { "humanize-ms": "^1.2.1" } }, "sha512-kja8j7PjmncONqaTsB8fQ+wE2mSU2DJ9D4XKoJ5PFWIdRMa6SLSN1ff4mOr4jCbfRSsxR4keIiySJU0N9T5hIQ=="],
+
+    "argon2-wasm-edge": ["argon2-wasm-edge@1.0.23", "", {}, "sha512-9OGfPkqC9Oe1sP50HNTemwbk/x+CJF7ci74jKsFXPIt7F0aJmSySx5JCOZ4+Zj4VmXIDaXr8y1p5FKFR633YVA=="],
 
     "assertion-error": ["assertion-error@2.0.1", "", {}, "sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA=="],
 

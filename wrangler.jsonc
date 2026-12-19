@@ -3,7 +3,7 @@
   "name": "ss",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-19",
-  "limits": { "cpu_ms": 200 },
+  "limits": { "cpu_ms": 1000 },
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "triggers": { "crons": ["0 * * * *"] },
   "assets": {
