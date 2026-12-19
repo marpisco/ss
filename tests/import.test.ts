@@ -76,6 +76,29 @@ describe("planImport", () => {
     expect(p.report).toMatchObject({ publicLinks: 2, privateLinks: 1, disabledLinks: 1, skippedLinks: 2 });
   });
 
+  it("rejects link codes and vanities the router cannot serve, and collisions, and reports each", () => {
+    const base = (urls as ExportUrl[])[1]!; // a valid link
+    const link = (code: string, vanity: string | null): ExportUrl => ({ ...base, code, vanity, passwordHash: null });
+    const p = planImport([], [
+      link("good01", "docs"),
+      link("../x", null),
+      link("good02", "a b"),
+      link("docs", null), // its code is the first link's vanity: /go/docs would be ambiguous
+      link("good01", null), // duplicate code
+      link("good03", "good01"), // vanity equals another link's code
+      link("good04", "good04"), // its own code as vanity is fine
+    ], OWNER, NOW);
+    expect(p.links.map((l) => l.code)).toEqual(["good01", "good04"]);
+    expect(p.report.rejected).toEqual([
+      { kind: "link", id: "../x", reason: "invalid_code" },
+      { kind: "link", id: "good02", reason: "invalid_vanity" },
+      { kind: "link", id: "docs", reason: "collision" },
+      { kind: "link", id: "good01", reason: "collision" },
+      { kind: "link", id: "good03", reason: "collision" },
+    ]);
+    expect(p.report.skippedLinks).toBe(5);
+  });
+
   it("report counts add up to the export length", () => {
     const r = plan().report;
     expect(r.publicFiles + r.privateFiles + r.skippedExpired + r.skippedInvalidName + r.skippedViewLimit).toBe(files.length);
