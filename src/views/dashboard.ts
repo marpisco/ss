@@ -1,4 +1,4 @@
-import { button, escapeHtml, field, linkButton, notice, section, table } from "@marpisco/design";
+import { button, escapeHtml, field, inlineForm, linkButton, notice, section, table } from "@marpisco/design";
 import { PAGE_SIZE } from "../config";
 import type { FileRow } from "../db/files";
 import type { LinkRow } from "../db/links";
@@ -34,7 +34,9 @@ export function dashboardPage(
     `<a href="${href}"${active === key ? ' aria-current="page"' : ""}>${label}</a>`;
   const nav = `<nav class="ss-nav">${link("/dashboard", "files", "files")}${link("/dashboard/links", "links", "links")}${link(
     "/dashboard/tokens", "tokens", "tokens",
-  )}${postForm(session, "/auth/logout", button({ label: "sign out", type: "submit", variant: "ghost" }), "ss-inline")}</nav>`;
+  )}${inlineForm({
+    action: "/auth/logout", html: `${csrfField(session)}${button({ label: "sign out", type: "submit", variant: "link" })}`,
+  })}</nav>`;
   const html = section({
     command: `dashboard ${title}`,
     html: `<div class="ss-wide"><p class="ss-meta">signed in as ${escapeHtml(session.email)}</p>${nav}${body}</div>`,
@@ -52,7 +54,7 @@ function rowActions(session: SessionRow, openHref: string, editHref: string, del
 export function renderFiles(
   session: SessionRow, rows: FileRow[], total: number, q: string, page: number,
 ): string {
-  const search = `<form method="get" action="/dashboard">${field({ label: "search", name: "q", value: q })}<div class="ss-actions">${button({
+  const search = `<form method="get" action="/dashboard"><div class="d-row">${field({ label: "search", name: "q", value: q })}${button({
     label: "search", type: "submit", variant: "ghost",
   })}</div></form>`;
   const cells = rows.map((f) => {

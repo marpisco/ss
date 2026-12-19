@@ -6,7 +6,7 @@
 .ss-meta span + span::before { content: " · "; color: var(--muted); }
 .ss-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .ss-inline { display: inline; margin: 0; }
-.ss-nav { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+.ss-nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; margin-bottom: 24px; }
 .ss-nav a[aria-current="page"] { color: var(--heading); }
 .ss-scroll { overflow-x: auto; }
 .ss-token { word-break: break-all; color: var(--accent); }
@@ -14,7 +14,7 @@
 
 /* dashboard pages are wide so a file row stays on one line */
 main.d-shell:has(.ss-wide) { max-width: 1232px; }
-.ss-wide .d-table td, .ss-wide .d-table th { white-space: nowrap; }
+@media (min-width: 601px) { .ss-wide .d-table td, .ss-wide .d-table th { white-space: nowrap; } }
 .ss-orig { display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 8px; }
 .ss-wide-cell { max-width: 40ch; margin-left: 0; }
 .ss-row-actions { display: flex; align-items: center; gap: 8px; }
