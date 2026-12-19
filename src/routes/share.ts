@@ -1,5 +1,5 @@
 import { TEXT_PREVIEW_BYTES } from "../config";
-import { addView, consumeView, findReady, type FileRow } from "../db/files";
+import { addView, consumeView, findReady, isSealed, type FileRow } from "../db/files";
 import { addLinkView, consumeLinkView, findEnabledLink } from "../db/links";
 import { htmlResponse, NO_STORE, redirect } from "../lib/http";
 import { previewKind } from "../lib/mime";
@@ -38,6 +38,7 @@ async function viewPublic(file: FileRow, request: Request, env: Env, ctx: Execut
 }
 
 async function viewProtected(file: FileRow, request: Request, env: Env): Promise<Response> {
+  if (isSealed(file)) return notFound(env); // a dashboard upload whose protection is not set yet
   const target = { kind: "f", key: file.name, passwordHash: file.passwordHash } as const;
   const now = Date.now();
   if (file.passwordHash && !(await hasUnlock(request, env, target, now))) {

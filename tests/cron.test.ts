@@ -46,6 +46,16 @@ describe("runScheduled", () => {
     expect(await env.FILES.head("Fresh1.png")).not.toBeNull();
   });
 
+  it("a stale pending dashboard upload to ss-private loses its half-written private object too", async () => {
+    await seedFile({ name: "Half2.png", status: "pending", createdAt: NOW - 2 * 3600_000, noObject: true });
+    await env.DB.prepare("UPDATE files SET private=1 WHERE name='Half2.png'").run();
+    await env.PRIVATE.put("Half2.png", "partial");
+    const r = await runScheduled(env, NOW);
+    expect(r.stale).toBe(1);
+    expect(await fileRow("Half2.png")).toBeNull();
+    expect(await env.PRIVATE.head("Half2.png")).toBeNull();
+  });
+
   it("retries queued purges: clears them on success, keeps them on failure", async () => {
     await addPendingPurge(env.DB, "https://nvld.dev/A.png", 1);
     failPurge = true;

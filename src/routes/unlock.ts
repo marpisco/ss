@@ -1,4 +1,4 @@
-import { findReady } from "../db/files";
+import { findReady, isSealed } from "../db/files";
 import { findEnabledLink } from "../db/links";
 import { redirect } from "../lib/http";
 import { verifyPassword } from "../lib/password";
@@ -75,6 +75,7 @@ export async function handleUnlock(
   }
 
   // viewFile: the bytes of a protected file, only with the grant of a counted view (the password alone is not enough).
+  if (isSealed(file)) return notFound(env);
   if (!file.private) {
     return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`, 301, { "cache-control": "public, max-age=86400" });
   }

@@ -1,4 +1,4 @@
-import { requireCsrf } from "../auth/csrf";
+import { hasCsrfHeader, requireCsrf } from "../auth/csrf";
 import { currentSession } from "../auth/session";
 import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX } from "../config";
 import { findOwnedReady, listFiles } from "../db/files";
@@ -7,7 +7,7 @@ import type { SessionRow } from "../db/sessions";
 import { createToken, listTokens, revokeToken } from "../db/tokens";
 import { randomToken, sha256Hex } from "../lib/crypto";
 import { deleteFile } from "../lib/deleteFile";
-import { NO_STORE, redirect } from "../lib/http";
+import { json, NO_STORE, redirect } from "../lib/http";
 import { hashPassword } from "../lib/password";
 import { applyFileProtection, type Protection } from "../lib/protection";
 import { randomCode, isValidName } from "../lib/names";
@@ -18,6 +18,7 @@ import {
 } from "../views/dashboard";
 import { buildSxcu } from "../views/sxcu";
 import { validateDestination } from "./shorten";
+import { storeUpload } from "./upload";
 
 const VANITY = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PASSWORD_LENGTH = 1024;
@@ -185,9 +186,27 @@ async function tokenRoutes(
   return (await revokeToken(env.DB, m[1]!, session.ownerId, Date.now())) ? back("/dashboard/tokens") : notFound(env);
 }
 
+/**
+ * The files page's upload: a raw body per file (never a form), CSRF token in a header. `X-Protected: 1` stores it in
+ * ss-private with no password and no limit yet; the page sets those next with a form POST to `/protect`.
+ */
+async function dashboardUpload(request: Request, session: SessionRow, env: Env): Promise<Response> {
+  if (!hasCsrfHeader(request, session, env)) return json({ error: "refused" }, 403);
+  const flag = request.headers.get("x-protected");
+  if (flag !== null && flag !== "1") return json({ error: "bad_protected_header" }, 400);
+  const isPrivate = flag === "1";
+  const stored = await storeUpload(request, env, { ownerId: session.ownerId, isPrivate, now: Date.now() });
+  if (stored instanceof Response) return stored;
+  return json({ name: stored.name, url: `${env.SHARE_BASE_URL}/u/${stored.name}`, private: isPrivate });
+}
+
 export async function handleDashboard(path: string, request: Request, env: Env): Promise<Response> {
   const session = await currentSession(request, env, Date.now());
+  // the upload is called by script: an answer it can read, not a redirect to the sign-in page
+  if (!session && path === "/dashboard/upload") return json({ error: "signed_out" }, 401);
   if (!session) return redirect("/auth/login", 302, { "cache-control": NO_STORE });
+
+  if (path === "/dashboard/upload") return request.method === "POST" ? dashboardUpload(request, session, env) : notFound(env);
 
   if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
   const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/make-private|\/make-public)?$/.exec(path);

@@ -34,14 +34,14 @@ const one = async (stmt: D1PreparedStatement): Promise<FileRow | null> => {
 
 export async function reservePending(
   db: D1Database,
-  f: { name: string; ownerId: string; originalName: string; type: string; now: number },
+  f: { name: string; ownerId: string; originalName: string; type: string; now: number; private?: boolean },
 ): Promise<boolean> {
   const res = await db
     .prepare(
-      `INSERT INTO files (name, owner_id, original_name, type, status, created_at)
-       VALUES (?, ?, ?, ?, 'pending', ?) ON CONFLICT(name) DO NOTHING`,
+      `INSERT INTO files (name, owner_id, original_name, type, private, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?) ON CONFLICT(name) DO NOTHING`,
     )
-    .bind(f.name, f.ownerId, f.originalName, f.type, f.now)
+    .bind(f.name, f.ownerId, f.originalName, f.type, f.private ? 1 : 0, f.now)
     .run();
   return res.meta.changes === 1;
 }
@@ -119,6 +119,12 @@ export async function listStalePending(db: D1Database, olderThan: number, limit:
     .all<{ name: string }>();
   return r.results.map((x) => x.name);
 }
+
+/**
+ * Private with neither a password nor a view limit: a dashboard upload waiting for its protection. Only its owner's
+ * dashboard may serve it; the share routes treat it as missing.
+ */
+export const isSealed = (f: FileRow): boolean => f.private && f.passwordHash === null && f.maxViews === null;
 
 /** Sets or clears protection. `private` follows from password or limit. */
 export async function setProtection(

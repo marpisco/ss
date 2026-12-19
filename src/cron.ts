@@ -21,7 +21,9 @@ export async function runScheduled(env: Env, now: number): Promise<{ expired: nu
   let stale = 0;
   for (const name of await listStalePending(env.DB, now - PENDING_UPLOAD_MAX_AGE_MS, CRON_BATCH)) {
     try {
-      await env.FILES.delete(name); // a missing object is not an error in R2
+      // a missing object is not an error in R2; dashboard uploads with protection write to ss-private
+      await env.FILES.delete(name);
+      await env.PRIVATE.delete(name);
       await deleteRow(env.DB, name);
       stale++;
     } catch (e) {
