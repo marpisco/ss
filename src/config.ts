@@ -13,4 +13,6 @@ export const MAX_DESTINATION_LENGTH = 2048;
 export const CRON_BATCH = 100;
 export const TOKEN_PREFIX = "ssu_";
 export const UNLOCK_COOKIE_TTL_S = 60 * 60;
+/** How long one counted view of a protected file may fetch its bytes (Range requests while it plays). */
+export const VIEW_GRANT_TTL_S = 5 * 60;
 export const PUBLIC_FILE_CACHE_CONTROL = "public, max-age=86400";

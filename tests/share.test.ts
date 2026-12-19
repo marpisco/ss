@@ -1,9 +1,13 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { makeViewGrant } from "../src/lib/unlock";
 import { call, fileRow, linkRow, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
 
 const SS = "https://ss.nvld.dev";
 const CDN = "https://cdn.marcopisco.com";
+const cookieOf = (res: Response) => res.headers.get("set-cookie")!.split(";")[0]!;
+const unlockWith = (name: string, password = ZIPLINE_PASSWORD) =>
+  call(`${SS}/view/${name}`, { method: "POST", body: new URLSearchParams({ password }), redirect: "manual" });
 
 beforeEach(resetDb);
 
@@ -232,11 +236,12 @@ describe("protected files", () => {
     expect(setCookie).toMatch(/Max-Age=3600/);
     const cookie = setCookie.split(";")[0]!;
     const page = await call(`${SS}/view/Sec1.png`, { headers: { cookie } });
+    const grant = cookieOf(page);
     const html = await page.text();
     expect(html).toContain('src="/view/Sec1.png/file"');
     expect(html).not.toContain("og:image");
     expect((await fileRow("Sec1.png"))?.views).toBe(1);
-    const file = await call(`${SS}/view/Sec1.png/file`, { headers: { cookie } });
+    const file = await call(`${SS}/view/Sec1.png/file`, { headers: { cookie: grant } });
     expect(file.status).toBe(200);
     expect(await file.text()).toBe("SECRETBYTES");
     expect(file.headers.get("cache-control")).toBe("private, no-store");
@@ -264,12 +269,13 @@ describe("protected files", () => {
     expect((await call(`${SS}/view/Sec1.png/file`, { headers: { cookie: expired }, redirect: "manual" })).status).toBe(303);
   });
 
-  it("changing the password invalidates old cookies", async () => {
+  it("changing the password invalidates old cookies and grants", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
-    const ok = await call(`${SS}/view/Sec1.png`, { method: "POST", body: new URLSearchParams({ password: ZIPLINE_PASSWORD }), redirect: "manual" });
-    const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;
+    const cookie = cookieOf(await unlockWith("Sec1.png"));
+    const grant = cookieOf(await call(`${SS}/view/Sec1.png`, { headers: { cookie } }));
     await env.DB.prepare("UPDATE files SET password_hash=? WHERE name='Sec1.png'").bind(ZIPLINE_HASH.replace("dTa5", "dTa6")).run();
-    expect((await call(`${SS}/view/Sec1.png/file`, { headers: { cookie }, redirect: "manual" })).status).toBe(303);
+    expect(await (await call(`${SS}/view/Sec1.png`, { headers: { cookie } })).text()).toContain('type="password"');
+    expect((await call(`${SS}/view/Sec1.png/file`, { headers: { cookie: grant }, redirect: "manual" })).status).toBe(303);
   });
 
   it("rate limits password attempts: 429 after 5 per minute for one IP and file", async () => {
@@ -291,7 +297,8 @@ describe("protected files", () => {
     await seedFile({ name: "Lim1.png", maxViews: 2, body: "LIMBYTES" });
     const first = await call(`${SS}/view/Lim1.png`);
     expect(first.status).toBe(200);
-    const cookie = first.headers.get("set-cookie")!.split(";")[0]!;
+    expect(first.headers.get("set-cookie")).toMatch(/^__Host-ss_g_.*Max-Age=300/);
+    const cookie = cookieOf(first);
     expect((await call(`${SS}/view/Lim1.png/file`, { headers: { cookie } })).status).toBe(200);
     expect((await call(`${SS}/view/Lim1.png`)).status).toBe(200);
     expect((await call(`${SS}/view/Lim1.png`)).status).toBe(404);
@@ -301,12 +308,64 @@ describe("protected files", () => {
 
   it("serves Range from the private bucket", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH, body: "0123456789" });
-    const ok = await call(`${SS}/view/Sec1.png`, { method: "POST", body: new URLSearchParams({ password: ZIPLINE_PASSWORD }), redirect: "manual" });
-    const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;
-    const res = await call(`${SS}/view/Sec1.png/file`, { headers: { cookie, range: "bytes=2-5" } });
+    const cookie = cookieOf(await unlockWith("Sec1.png"));
+    const grant = cookieOf(await call(`${SS}/view/Sec1.png`, { headers: { cookie } }));
+    const res = await call(`${SS}/view/Sec1.png/file`, { headers: { cookie: grant, range: "bytes=2-5" } });
     expect(res.status).toBe(206);
     expect(res.headers.get("content-range")).toBe("bytes 2-5/10");
     expect(await res.text()).toBe("2345");
+  });
+
+  it("password + limit: the password alone never opens /file; only the counted view's grant does", async () => {
+    await seedFile({ name: "Pl1.png", passwordHash: ZIPLINE_HASH, maxViews: 2, body: "PLBYTES" });
+    const unlock = cookieOf(await unlockWith("Pl1.png"));
+    expect((await call(`${SS}/view/Pl1.png/file`, { headers: { cookie: unlock }, redirect: "manual" })).status).toBe(303);
+    expect((await fileRow("Pl1.png"))?.views).toBe(0);
+    const page = await call(`${SS}/view/Pl1.png`, { headers: { cookie: unlock } });
+    expect(page.status).toBe(200);
+    expect((await fileRow("Pl1.png"))?.views).toBe(1);
+    const file = await call(`${SS}/view/Pl1.png/file`, { headers: { cookie: cookieOf(page) } });
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe("PLBYTES");
+    // a second password POST renews the unlock cookie but counts nothing and opens no bytes
+    const again = cookieOf(await unlockWith("Pl1.png"));
+    expect((await fileRow("Pl1.png"))?.views).toBe(1);
+    expect((await call(`${SS}/view/Pl1.png/file`, { headers: { cookie: again }, redirect: "manual" })).status).toBe(303);
+  });
+
+  it("limit only: no 1 h unlock cookie; /file without the grant is refused", async () => {
+    await seedFile({ name: "Lim2.png", maxViews: 5 });
+    const page = await call(`${SS}/view/Lim2.png`);
+    expect(page.headers.get("set-cookie")).not.toMatch(/__Host-ss_u_/);
+    expect(page.headers.get("set-cookie")).not.toMatch(/Max-Age=3600/);
+    expect((await call(`${SS}/view/Lim2.png/file`, { redirect: "manual" })).status).toBe(303);
+  });
+
+  it("a grant for file A does not open file B", async () => {
+    await seedFile({ name: "GrA.png", maxViews: 5 });
+    await seedFile({ name: "GrB.png", maxViews: 5 });
+    const a = cookieOf(await call(`${SS}/view/GrA.png`));
+    const b = cookieOf(await call(`${SS}/view/GrB.png`));
+    expect((await call(`${SS}/view/GrB.png/file`, { headers: { cookie: a }, redirect: "manual" })).status).toBe(303);
+    const aValueUnderBName = `${b.split("=")[0]}=${a.split("=").slice(1).join("=")}`;
+    expect((await call(`${SS}/view/GrB.png/file`, { headers: { cookie: aValueUnderBName }, redirect: "manual" })).status).toBe(303);
+    expect((await call(`${SS}/view/GrB.png/file`, { headers: { cookie: b } })).status).toBe(200);
+  });
+
+  it("an expired grant opens nothing", async () => {
+    await seedFile({ name: "Exp1.png", maxViews: 5 });
+    const target = { kind: "f", key: "Exp1.png", passwordHash: null } as const;
+    const stale = (await makeViewGrant(env, target, Date.now() - 10 * 60 * 1000)).split(";")[0]!;
+    expect((await call(`${SS}/view/Exp1.png/file`, { headers: { cookie: stale }, redirect: "manual" })).status).toBe(303);
+    const fresh = (await makeViewGrant(env, target, Date.now())).split(";")[0]!;
+    expect((await call(`${SS}/view/Exp1.png/file`, { headers: { cookie: fresh } })).status).toBe(200);
+  });
+
+  it("/file is refused once views exceed max_views, even with a valid grant", async () => {
+    await seedFile({ name: "Over1.png", maxViews: 1 });
+    const grant = cookieOf(await call(`${SS}/view/Over1.png`));
+    await env.DB.prepare("UPDATE files SET views=2 WHERE name='Over1.png'").run();
+    expect((await call(`${SS}/view/Over1.png/file`, { headers: { cookie: grant }, redirect: "manual" })).status).toBe(404);
   });
 
   it("a protected file is never reachable through the public bucket paths", async () => {

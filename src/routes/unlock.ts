@@ -3,7 +3,7 @@ import { findEnabledLink } from "../db/links";
 import { redirect } from "../lib/http";
 import { verifyPassword } from "../lib/password";
 import { streamObject } from "../lib/stream";
-import { hasUnlock, makeUnlockCookie, type UnlockTarget } from "../lib/unlock";
+import { hasViewGrant, makeUnlockCookie, type UnlockTarget } from "../lib/unlock";
 import type { ValueRoute } from "../router";
 import { errorPage } from "../views/errors";
 import { passwordPage } from "../views/password";
@@ -58,12 +58,13 @@ export async function handleUnlock(
     return unlock(request, env, target, file.passwordHash, `/view/${file.name}`, `/view/${file.name}`, "this file");
   }
 
-  // viewFile: the bytes of a protected file, for someone who passed the gate on the view page.
+  // viewFile: the bytes of a protected file, only with the grant of a counted view (the password alone is not enough).
   if (!file.private) {
     return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`, 301, { "cache-control": "public, max-age=86400" });
   }
+  if (file.maxViews !== null && file.views > file.maxViews) return notFound(env);
   const target = { kind: "f", key: file.name, passwordHash: file.passwordHash } as const;
-  if (!(await hasUnlock(request, env, target, Date.now()))) {
+  if (!(await hasViewGrant(request, env, target, Date.now()))) {
     return redirect(`/view/${file.name}`, 303, { "cache-control": "no-store" });
   }
   return streamObject(env.PRIVATE, file.name, request);

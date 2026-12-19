@@ -3,7 +3,7 @@ import { addView, consumeView, findReady, type FileRow } from "../db/files";
 import { addLinkView, consumeLinkView, findEnabledLink } from "../db/links";
 import { htmlResponse, NO_STORE, redirect } from "../lib/http";
 import { previewKind } from "../lib/mime";
-import { hasUnlock, makeUnlockCookie } from "../lib/unlock";
+import { hasUnlock, makeViewGrant } from "../lib/unlock";
 import type { ValueRoute } from "../router";
 import { errorPage } from "../views/errors";
 import { passwordPage } from "../views/password";
@@ -47,8 +47,8 @@ async function viewProtected(file: FileRow, request: Request, env: Env): Promise
   }
   if (!(await consumeView(env.DB, file.name))) return notFound(env);
   const html = renderViewPage(env, file, await readTextPreview(env.PRIVATE, file), `/view/${file.name}/file`);
-  const headers = new Headers({ "cache-control": NO_STORE });
-  if (!file.passwordHash) headers.append("set-cookie", await makeUnlockCookie(env, target, now));
+  // Only a counted view earns the short grant that /view/<name>/file accepts.
+  const headers = new Headers({ "cache-control": NO_STORE, "set-cookie": await makeViewGrant(env, target, now) });
   return htmlResponse(html, 200, env, headers);
 }
 
