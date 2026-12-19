@@ -23,3 +23,25 @@ main.d-shell:has(.ss-wide) { max-width: 1232px; }
 
 /* a form row sitting on a table gets a blank line between them */
 .ss-wide form + .ss-scroll { margin-top: 1.5em; }
+
+/* $ upload on the files page: the drop zone is the file input's label, so a click or a drop both work */
+.ss-wide > .d-section { margin-bottom: 24px; }
+.ss-upload-form { display: flex; flex-direction: column; gap: 16px; }
+.ss-upload-form[hidden] { display: none; }
+.ss-upload-form .d-field + .d-field { margin-top: 0; }
+.ss-upload-form .ss-actions { margin: 0; }
+.ss-file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ss-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 24px 16px; text-align: center; cursor: pointer; background: var(--surface); border: 1px dashed var(--border); border-radius: 4px; transition: border-color 150ms var(--ease-out); }
+.ss-drop-pick { color: var(--accent); text-decoration: underline; }
+.ss-drop.is-over, .ss-file:focus-visible + .ss-drop { border-color: var(--accent); }
+.ss-file:focus-visible + .ss-drop { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.ss-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.ss-results:empty { display: none; }
+.ss-result { display: flex; flex-direction: column; gap: 4px; }
+.ss-result-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.ss-result-name { color: var(--heading); overflow-wrap: anywhere; }
+.ss-result[data-state="ok"] .ss-result-status { color: var(--accent); }
+.ss-result[data-state="error"] .ss-result-status { color: var(--danger); }
+.ss-result progress { width: 100%; height: 4px; accent-color: var(--accent); }
+@media (max-width: 480px) { .ss-upload-row { flex-direction: column; align-items: stretch; } }
+@media (prefers-reduced-motion: reduce) { .ss-drop { transition: none; } }

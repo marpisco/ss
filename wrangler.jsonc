@@ -23,7 +23,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/*", "!/_design/*", "!/ss.css"]
+    "run_worker_first": ["/*", "!/_design/*", "!/ss.css", "!/ss-upload.js"]
   },
   "d1_databases": [
     {

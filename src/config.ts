@@ -21,3 +21,5 @@ export const PUBLIC_FILE_CACHE_CONTROL = "public, max-age=86400";
 /** Page assets served by the Worker's static assets on both hosts (zone routes on nvld.dev). */
 export const SS_CSS_PATH = "/ss.css";
 export const DESIGN_PATH = "/_design/";
+/** The files page's upload script, a static asset on the app host only. */
+export const UPLOAD_SCRIPT_PATH = "/ss-upload.js";

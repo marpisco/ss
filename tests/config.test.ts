@@ -19,13 +19,14 @@ describe("wrangler.jsonc", () => {
 
   it("serves the page assets as static assets, without running the Worker", () => {
     const assets = config.assets as { run_worker_first: string[] };
-    expect(assets.run_worker_first).toEqual(["/*", "!/_design/*", "!/ss.css"]);
+    expect(assets.run_worker_first).toEqual(["/*", "!/_design/*", "!/ss.css", "!/ss-upload.js"]);
   });
 
   it("caches the versioned design forever and revalidates ss.css after a short time", () => {
     const rules = headers.replace(/\r\n/g, "\n").split(/\n(?=\S)/).map((block) => block.trim());
     expect(rules).toContain("/_design/*\n  Cache-Control: public, max-age=31536000, immutable");
     expect(rules).toContain("/ss.css\n  Cache-Control: public, max-age=300");
+    expect(rules).toContain("/ss-upload.js\n  Cache-Control: public, max-age=300");
   });
 
   it("has no trace of the retired cdn host", () => {

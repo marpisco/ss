@@ -1,6 +1,6 @@
 import { hasCsrfHeader, requireCsrf } from "../auth/csrf";
 import { currentSession } from "../auth/session";
-import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX } from "../config";
+import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX, UPLOAD_SCRIPT_PATH } from "../config";
 import { findOwnedReady, listFiles, type FileRow } from "../db/files";
 import { createLink, deleteLink, listLinks, setLinkProtection } from "../db/links";
 import type { SessionRow } from "../db/sessions";
@@ -76,7 +76,9 @@ async function filesHome(url: URL, session: SessionRow, env: Env): Promise<Respo
   const q = url.searchParams.get("q") ?? "";
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const { rows, total } = await listFiles(env.DB, session.ownerId, { q: q || undefined, page });
-  return dashboardPage(env, session, "files", "files", renderFiles(session, env, rows, total, q, page));
+  return dashboardPage(env, session, "files", "files", renderFiles(session, env, rows, total, q, page), 200, {
+    script: UPLOAD_SCRIPT_PATH,
+  });
 }
 
 async function fileRoutes(

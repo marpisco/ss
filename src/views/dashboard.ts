@@ -1,5 +1,5 @@
 import { button, escapeHtml, field, inlineForm, linkButton, notice, section, table } from "@marpisco/design";
-import { PAGE_SIZE } from "../config";
+import { MAX_UPLOAD_BYTES, PAGE_SIZE } from "../config";
 import type { FileRow } from "../db/files";
 import type { LinkRow } from "../db/links";
 import type { SessionRow } from "../db/sessions";
@@ -19,16 +19,17 @@ function formatSize(n: number): string {
   return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`;
 }
 
-export function accessLabel(p: { passwordHash: string | null; maxViews: number | null; views: number }): string {
+export function accessLabel(p: { passwordHash: string | null; maxViews: number | null; views: number; private?: boolean }): string {
   const parts: string[] = [];
   if (p.passwordHash) parts.push("password");
   if (p.maxViews !== null) parts.push(`limit ${p.views}/${p.maxViews}`);
-  return parts.length ? parts.join(" + ") : "public";
+  // private with neither: a dashboard upload whose protection is not set yet, only its owner can open it
+  return parts.length ? parts.join(" + ") : p.private ? "private" : "public";
 }
 
 /** Dashboard page: navigation, sign-out form, then the section body. Always private, no-store. */
 export function dashboardPage(
-  env: Env, session: SessionRow, active: Section, title: string, body: string, status = 200,
+  env: Env, session: SessionRow, active: Section, title: string, body: string, status = 200, o: { script?: string } = {},
 ): Response {
   const link = (href: string, label: string, key: Section) =>
     `<a href="${href}"${active === key ? ' aria-current="page"' : ""}>${label}</a>`;
@@ -41,7 +42,8 @@ export function dashboardPage(
     command: `dashboard ${title}`,
     html: `<div class="ss-wide"><p class="ss-meta">signed in as ${escapeHtml(session.email)}</p>${nav}${body}</div>`,
   });
-  return htmlResponse(layout({ title: `${title} · ss`, html }), status, env);
+  const head = o.script ? `<script src="${escapeHtml(o.script)}" defer></script>` : "";
+  return htmlResponse(layout({ title: `${title} · ss`, html, head }), status, env, {}, { script: o.script });
 }
 
 /** open, edit, delete on one line. */
@@ -49,6 +51,29 @@ function rowActions(session: SessionRow, openHref: string, editHref: string, del
   return `<div class="ss-row-actions">${linkButton({ label: "open", href: openHref, variant: "ghost" })}${linkButton({
     label: "edit", href: editHref, variant: "ghost",
   })}${postForm(session, deleteAction, button({ label: "delete", type: "submit", variant: "danger" }), "ss-inline")}</div>`;
+}
+
+/**
+ * `$ upload`: the form is driven by UPLOAD_SCRIPT_PATH and stays hidden without it. A native submit would be a POST,
+ * so the password fields can never land in a URL.
+ */
+function uploadSection(session: SessionRow): string {
+  const mib = Math.round(MAX_UPLOAD_BYTES / 1048576);
+  const form = `<form id="ss-upload" class="ss-upload-form" method="post" action="/dashboard/upload" data-max-bytes="${MAX_UPLOAD_BYTES}" hidden>${csrfField(session)}` +
+    `<input class="ss-file" id="f-files" name="files" type="file" multiple>` +
+    `<label class="ss-drop" for="f-files"><span>drop files here or <span class="ss-drop-pick">choose files</span></span>` +
+    `<span class="d-hint ss-drop-chosen">up to ${mib} MiB each</span></label>` +
+    `<div class="d-row ss-upload-row">${field({ label: "password (optional)", name: "password", type: "password", autocomplete: "new-password" })}${field({
+      label: "confirm password", name: "password_confirm", type: "password", autocomplete: "new-password",
+    })}</div>${field({
+      label: "view limit (optional)", name: "max_views", type: "number",
+      hint: "with a password or a view limit the files go straight to the private bucket",
+    })}<div class="ss-actions">${button({ label: "upload", type: "submit", variant: "primary" })}</div></form>` +
+    `<noscript><p class="ss-meta">uploading here needs javascript. sharex uploads still work.</p></noscript>`;
+  return section({
+    command: "upload", id: "upload",
+    html: `${form}<ul id="ss-upload-results" class="ss-results" aria-live="polite"></ul>`,
+  });
 }
 
 export function renderFiles(
@@ -76,7 +101,7 @@ export function renderFiles(
           page < pages ? `<a href="${escapeHtml(qs(page + 1))}">next</a>` : ""
         }</p>`
       : "";
-  return `${search}<div class="ss-scroll">${table({
+  return `${uploadSection(session)}${search}<div class="ss-scroll">${table({
     columns: ["file", "size", "views", "access", "created", ""],
     rows: cells,
     empty: q ? "no files match this search" : "no files yet",

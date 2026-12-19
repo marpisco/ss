@@ -288,3 +288,70 @@ describe("protection after a protected upload", () => {
     expect(lines.join("\n")).not.toContain(secret);
   });
 });
+
+describe("the files page", () => {
+  const page = () => call(`${APP}/dashboard`, { headers: { cookie: session.cookie } });
+
+  it("has a $ upload section: multiple file input in a drop zone, password, confirmation, view limit, upload button, results", async () => {
+    const html = await (await page()).text();
+    expect(html).toMatch(/<span class="d-section-sign">\$<\/span> upload<\/div>/);
+    expect(html).toMatch(/<form id="ss-upload"[^>]* data-max-bytes="104857600"/);
+    expect(html).toMatch(/<input [^>]*type="file"[^>]*multiple/);
+    expect(html).toContain('class="ss-drop"');
+    for (const name of ["password", "password_confirm", "max_views"]) expect(html).toContain(`name="${name}"`);
+    expect(html).toContain(`<input type="hidden" name="csrf" value="${session.csrf}">`);
+    expect(html).toMatch(/<button class="d-btn d-btn--primary" type="submit">upload<\/button>/);
+    expect(html).toContain('<ul id="ss-upload-results" class="ss-results" aria-live="polite"></ul>');
+    expect(html).toContain('<script src="/ss-upload.js" defer></script>');
+  });
+
+  it("without script the form stays hidden, and a native submit would POST, so a password can never end up in a URL", async () => {
+    const html = await (await page()).text();
+    const form = /<form id="ss-upload"[^>]*>/.exec(html)![0];
+    expect(form).toContain('method="post"');
+    expect(form).toContain('action="/dashboard/upload"');
+    expect(form).toContain(" hidden");
+    expect(html).toContain("<noscript>");
+  });
+
+  it("only the files page may run that one script and call its own origin", async () => {
+    const csp = (await page()).headers.get("content-security-policy")!;
+    expect(csp).toContain("script-src https://ss.nvld.dev/ss-upload.js;");
+    expect(csp).toContain("connect-src 'self';");
+    for (const p of ["/dashboard/links", "/dashboard/tokens"]) {
+      const other = (await call(`${APP}${p}`, { headers: { cookie: session.cookie } })).headers.get("content-security-policy")!;
+      expect(other, p).not.toContain("script-src");
+    }
+    expect((await call(`${APP}/`)).headers.get("content-security-policy")).not.toContain("script-src");
+  });
+
+  it("a sealed upload is listed as private, not public", async () => {
+    await sealedUpload();
+    const html = await (await page()).text();
+    expect(html).toMatch(/<td data-label="access">private<\/td>/);
+    expect(html).not.toMatch(/<td data-label="access">public<\/td>/);
+  });
+});
+
+describe("the upload script", () => {
+  const script = async () => (await env.ASSETS.fetch("https://ss.nvld.dev/ss-upload.js")).text();
+
+  it("is served as a static asset", async () => {
+    const res = await env.ASSETS.fetch("https://ss.nvld.dev/ss-upload.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/javascript/);
+  });
+
+  it("only sends the CSRF token, the file name and the protected flag as headers", async () => {
+    const names = [...(await script()).matchAll(/setRequestHeader\("([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(names)).toEqual(new Set(["x-csrf-token", "x-filename", "x-protected"]));
+    expect(await script()).not.toMatch(/headers\s*:/);
+  });
+
+  it("sends the password only in the body of the protect form POST, never in a URL", async () => {
+    const js = await script();
+    expect(js).toMatch(/new URLSearchParams\(\{ csrf, password: p\.password, password_confirm: p\.confirm, max_views: p\.limit \}\)/);
+    expect(js).toContain('fetch(`/dashboard/files/${encodeURIComponent(name)}/protect`, { method: "POST", body })');
+    for (const line of js.split("\n").filter((l) => /\/dashboard\//.test(l))) expect(line, line).not.toMatch(/password|\?/);
+  });
+});
