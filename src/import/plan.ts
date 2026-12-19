@@ -25,7 +25,7 @@ export type PlannedFile = {
 };
 export type ImportReport = {
   publicFiles: number; privateFiles: number; protectedByPassword: number; protectedByLimit: number;
-  skippedExpired: number; skippedInvalidName: number; skippedViewLimit: number;
+  skippedExpired: number; skippedInvalidName: number; skippedViewLimit: number; skippedBadHash: number;
   publicLinks: number; privateLinks: number; disabledLinks: number; skippedLinks: number;
   /** Rows refused for a reason the operator should look at, in export order. */
   rejected: Array<{ kind: "file" | "link"; id: string; reason: string }>;
@@ -34,10 +34,21 @@ export type ImportPlan = { files: PlannedFile[]; links: LinkInsert[]; report: Im
 
 const limitReached = (views: number, maxViews: number | null) => maxViews !== null && views >= maxViews;
 
+// Every verification runs argon2 in the Worker: bound its cost to Zipline's defaults (m=65536 KiB, t=3, p=4) with some
+// room on t. A hash outside the bounds, or not argon2 at all, is refused rather than imported.
+const ARGON2_PHC = /^\$argon2(?:id|i|d)\$(?:v=\d+\$)?m=(\d+),t=(\d+),p=(\d+)\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/;
+const LIMITS = { m: 65536, t: 10, p: 4 };
+
+function isSupportedHash(hash: string | null): boolean {
+  if (hash === null) return true;
+  const m = ARGON2_PHC.exec(hash);
+  return m !== null && Number(m[1]) <= LIMITS.m && Number(m[2]) <= LIMITS.t && Number(m[3]) <= LIMITS.p;
+}
+
 export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string, now: number): ImportPlan {
   const report: ImportReport = {
     publicFiles: 0, privateFiles: 0, protectedByPassword: 0, protectedByLimit: 0,
-    skippedExpired: 0, skippedInvalidName: 0, skippedViewLimit: 0,
+    skippedExpired: 0, skippedInvalidName: 0, skippedViewLimit: 0, skippedBadHash: 0,
     publicLinks: 0, privateLinks: 0, disabledLinks: 0, skippedLinks: 0, rejected: [],
   };
   const plannedFiles: PlannedFile[] = [];
@@ -46,6 +57,11 @@ export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string
     const deletesAt = f.deletesAt ? Date.parse(f.deletesAt) : null;
     if (deletesAt !== null && deletesAt <= now) { report.skippedExpired++; continue; }
     if (limitReached(f.views, f.maxViews)) { report.skippedViewLimit++; continue; }
+    if (!isSupportedHash(f.passwordHash)) {
+      report.skippedBadHash++;
+      report.rejected.push({ kind: "file", id: f.name, reason: "unsupported_hash" });
+      continue;
+    }
     const isPrivate = f.passwordHash !== null || f.maxViews !== null;
     if (f.passwordHash !== null) report.protectedByPassword++;
     if (f.maxViews !== null) report.protectedByLimit++;
@@ -76,6 +92,7 @@ export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string
     if (!destination || limitReached(u.views, u.maxViews)) { report.skippedLinks++; continue; }
     if (!isValidName(u.code)) { reject(u.code, "invalid_code"); continue; } // the router's rule for /go/<x>
     if (u.vanity !== null && !isValidName(u.vanity)) { reject(u.code, "invalid_vanity"); continue; }
+    if (!isSupportedHash(u.passwordHash)) { reject(u.code, "unsupported_hash"); continue; }
     const ids = u.vanity !== null && u.vanity !== u.code ? [u.code, u.vanity] : [u.code];
     if (ids.some((id) => taken.has(id))) { reject(u.code, "collision"); continue; }
     for (const id of ids) taken.add(id);

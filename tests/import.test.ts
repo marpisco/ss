@@ -99,9 +99,33 @@ describe("planImport", () => {
     expect(p.report.skippedLinks).toBe(5);
   });
 
+  it("accepts only argon2 PHC hashes with m <= 65536, t <= 10, p <= 4; other rows are rejected and reported", () => {
+    const f0 = (files as ExportFile[])[0]!;
+    const u0 = (urls as ExportUrl[])[1]!;
+    const tail = "$dTa5NzHGVMUNfneDlTPp7A$9RJPRKnR4L/l7DdizEQwyDCADWzeslb5dymj3RZMNU8";
+    const ok = [`$argon2id$v=19$m=65536,t=3,p=4${tail}`, `$argon2i$v=19$m=4096,t=10,p=1${tail}`, `$argon2d$v=19$m=65536,t=1,p=4${tail}`];
+    const bad = [
+      `$argon2id$v=19$m=65537,t=3,p=4${tail}`, `$argon2id$v=19$m=65536,t=11,p=4${tail}`, `$argon2id$v=19$m=65536,t=3,p=5${tail}`,
+      `$2b$10$abcdefghijklmnopqrstuv`, "plaintext", `$argon2id$v=19$m=65536,t=3,p=4`,
+    ];
+    const hashes = [...ok, ...bad];
+    const p = planImport(
+      hashes.map((h, i) => ({ ...f0, name: `H${i}.png`, passwordHash: h })),
+      hashes.map((h, i) => ({ ...u0, code: `link${i}`, vanity: null, passwordHash: h })),
+      OWNER, NOW,
+    );
+    expect(p.files.map((f) => f.row.name)).toEqual(["H0.png", "H1.png", "H2.png"]);
+    expect(p.links.map((l) => l.code)).toEqual(["link0", "link1", "link2"]);
+    expect(p.report.skippedBadHash).toBe(bad.length);
+    expect(p.report.rejected).toEqual([
+      ...bad.map((_, i) => ({ kind: "file", id: `H${i + ok.length}.png`, reason: "unsupported_hash" })),
+      ...bad.map((_, i) => ({ kind: "link", id: `link${i + ok.length}`, reason: "unsupported_hash" })),
+    ]);
+  });
+
   it("report counts add up to the export length", () => {
     const r = plan().report;
-    expect(r.publicFiles + r.privateFiles + r.skippedExpired + r.skippedInvalidName + r.skippedViewLimit).toBe(files.length);
+    expect(r.publicFiles + r.privateFiles + r.skippedExpired + r.skippedInvalidName + r.skippedViewLimit + r.skippedBadHash).toBe(files.length);
     expect(r).toMatchObject({ publicFiles: 4, privateFiles: 2, protectedByPassword: 1, protectedByLimit: 1 });
   });
 });
