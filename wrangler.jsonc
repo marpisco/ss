@@ -10,6 +10,9 @@
   "workers_dev": true,
   "preview_urls": false,
   "limits": { "cpu_ms": 1000 },
+  // Workers Cache: a public view page (s-maxage=600) is served from the edge without running the Worker, so a
+  // refresh neither counts a view nor writes to D1. no-store/private responses (dashboard, protected, text) bypass it.
+  "cache": { "enabled": true },
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "triggers": { "crons": ["0 * * * *"] },
   "assets": {
@@ -44,6 +47,7 @@
     // The live instance. Bindings, vars and routes are not inherited from the top level, so each one is repeated here.
     "production": {
       "name": "ss",
+      "cache": { "enabled": true },
       // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
       "workers_dev": false,
       "preview_urls": false,
