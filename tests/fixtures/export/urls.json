@@ -1,0 +1,52 @@
+[
+  {
+    "code": "abc123",
+    "vanity": "docs",
+    "destination": "https://example.com/?q=' OR 1=1 --\"\nnew line 😀",
+    "views": 7,
+    "maxViews": null,
+    "passwordHash": null,
+    "enabled": true,
+    "createdAt": "2026-03-02T10:00:00.000Z"
+  },
+  {
+    "code": "pw0001",
+    "vanity": null,
+    "destination": "https://example.com/secret",
+    "views": 0,
+    "maxViews": null,
+    "passwordHash": "$argon2id$v=19$m=65536,t=3,p=4$dTa5NzHGVMUNfneDlTPp7A$9RJPRKnR4L/l7DdizEQwyDCADWzeslb5dymj3RZMNU8",
+    "enabled": true,
+    "createdAt": "2026-03-02T10:00:00.000Z"
+  },
+  {
+    "code": "off001",
+    "vanity": null,
+    "destination": "https://example.com/off",
+    "views": 1,
+    "maxViews": null,
+    "passwordHash": null,
+    "enabled": false,
+    "createdAt": "2026-03-02T10:00:00.000Z"
+  },
+  {
+    "code": "lim001",
+    "vanity": null,
+    "destination": "https://example.com/used",
+    "views": 2,
+    "maxViews": 2,
+    "passwordHash": null,
+    "enabled": true,
+    "createdAt": "2026-03-02T10:00:00.000Z"
+  },
+  {
+    "code": "bad001",
+    "vanity": null,
+    "destination": "javascript:alert(1)",
+    "views": 0,
+    "maxViews": null,
+    "passwordHash": null,
+    "enabled": true,
+    "createdAt": "2026-03-02T10:00:00.000Z"
+  }
+]

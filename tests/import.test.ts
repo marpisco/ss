@@ -1,0 +1,136 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import files from "./fixtures/export/files.json";
+import urls from "./fixtures/export/urls.json";
+import { planImport, type ExportFile, type ExportUrl } from "../src/import/plan";
+import { sqlString, toSql } from "../src/import/sql";
+import { parseArgs } from "../src/import/args";
+import { call, resetDb } from "./helpers";
+
+const NOW = Date.parse("2026-12-19T12:00:00Z");
+const OWNER = "usr_01ARZ3NDEKTSV4RRFFQ69G5FAV";
+const plan = () => planImport(files as ExportFile[], urls as ExportUrl[], OWNER, NOW);
+const sqlText = () => toSql(plan()).join("\n");
+const exec = async (stmts: string[]) => { for (const s of stmts) await env.DB.prepare(s).run(); };
+const PHC = "$argon2id$v=19$m=65536,t=3,p=4$dTa5NzHGVMUNfneDlTPp7A$9RJPRKnR4L/l7DdizEQwyDCADWzeslb5dymj3RZMNU8";
+
+beforeEach(resetDb);
+
+describe("planImport", () => {
+  it("skips files whose deletesAt is past and keeps a future deletesAt", () => {
+    const p = plan();
+    expect(p.files.map((f) => f.row.name)).not.toContain("Exp6.png");
+    const fut = p.files.find((f) => f.row.name === "Fut7.png")!;
+    expect(fut.row.deletesAt).toBe(Date.parse((files as ExportFile[]).find((f) => f.name === "Fut7.png")!.deletesAt!));
+    expect(p.report.skippedExpired).toBe(1);
+  });
+
+  it("sends password files and view-limit files to ss-private and keeps hash, limit and views", () => {
+    const p = plan();
+    const pw = p.files.find((f) => f.row.name === "Pw4.png")!;
+    expect(pw).toMatchObject({ bucket: "ss-private" });
+    expect(pw.row).toMatchObject({ private: true, passwordHash: PHC, maxViews: null, views: 1 });
+    const lim = p.files.find((f) => f.row.name === "Lim5.png")!;
+    expect(lim.bucket).toBe("ss-private");
+    expect(lim.row).toMatchObject({ private: true, passwordHash: null, maxViews: 5, views: 2 });
+    expect(p.files.find((f) => f.row.name === "Pub1.png")).toMatchObject({ bucket: "ss-files" });
+  });
+
+  it("skips files already at their view limit", () => {
+    expect(plan().files.map((f) => f.row.name)).not.toContain("Full9.png");
+    expect(plan().report.skippedViewLimit).toBe(1);
+  });
+
+  it("skips .thumbnail and other invalid names, counted in the report", () => {
+    expect(plan().files.map((f) => f.row.name)).not.toContain(".thumbnail.Pub1.jpg");
+    expect(plan().report.skippedInvalidName).toBe(1);
+  });
+
+  it("normalizes content types: text gets a charset, html becomes text/plain", () => {
+    const p = plan();
+    expect(p.files.find((f) => f.row.name === "Txt2.txt")!.contentType).toBe("text/plain; charset=utf-8");
+    expect(p.files.find((f) => f.row.name === "Html3.html")!.contentType).toBe("text/plain; charset=utf-8");
+    expect(p.files.find((f) => f.row.name === "Pub1.png")!.contentDisposition).toBe(`inline; filename="Screenshot 1.png"; filename*=UTF-8''Screenshot%201.png`);
+  });
+
+  it("link rules: protected stays protected, disabled stays disabled, vanity kept, limit reached and bad schemes skipped", () => {
+    const p = plan();
+    const byCode = Object.fromEntries(p.links.map((l) => [l.code, l]));
+    expect(byCode.abc123).toMatchObject({ vanity: "docs", private: false, enabled: true, views: 7 });
+    expect(byCode.pw0001).toMatchObject({ private: true, passwordHash: PHC });
+    expect(byCode.off001).toMatchObject({ enabled: false, private: false });
+    expect(byCode.lim001).toBeUndefined();
+    expect(byCode.bad001).toBeUndefined();
+    expect(p.report).toMatchObject({ publicLinks: 2, privateLinks: 1, disabledLinks: 1, skippedLinks: 2 });
+  });
+
+  it("report counts add up to the export length", () => {
+    const r = plan().report;
+    expect(r.publicFiles + r.privateFiles + r.skippedExpired + r.skippedInvalidName + r.skippedViewLimit).toBe(files.length);
+    expect(r).toMatchObject({ publicFiles: 4, privateFiles: 2, protectedByPassword: 1, protectedByLimit: 1 });
+  });
+});
+
+describe("toSql", () => {
+  it("sqlString escapes quotes, newlines, NUL and emoji", () => {
+    expect(sqlString("it's")).toBe("'it''s'");
+    expect(sqlString("a\nb")).toBe("'a'||char(10)||'b'");
+    expect(sqlString("a\u0000b")).toBe("'ab'");
+    expect(sqlString("\u{1F600}")).toBe("'\u{1F600}'");
+  });
+
+  it("stores a hostile destination byte-identical", async () => {
+    const p = plan();
+    const hostile = (urls as ExportUrl[])[0]!.destination; // quote, double quote, newline, emoji
+    p.links[0]!.destination = hostile; // bypass URL normalization to test the SQL escaping itself
+    await exec(toSql(p));
+    const row = await env.DB.prepare("SELECT destination FROM links WHERE code='abc123'").first<{ destination: string }>();
+    expect(row!.destination).toBe(hostile);
+    expect(row!.destination).toContain("' OR 1=1 --");
+  });
+
+  it("stores the original name with quotes and keeps hashes exact", async () => {
+    const hostile: ExportFile = { ...(files as ExportFile[])[0]!, name: "Q1.png", originalName: `a'b"c ✓ 😀.png` };
+    await exec(toSql(planImport([hostile], [], OWNER, NOW)));
+    const row = await env.DB.prepare("SELECT original_name FROM files WHERE name='Q1.png'").first<{ original_name: string }>();
+    expect(row!.original_name).toBe(`a'b"c ✓ 😀.png`);
+    await exec(toSql(plan()));
+    expect((await env.DB.prepare("SELECT password_hash FROM files WHERE name='Pw4.png'").first<{ password_hash: string }>())!.password_hash).toBe(PHC);
+  });
+
+  it("running toSql twice does not duplicate rows", async () => {
+    await exec(toSql(plan()));
+    await exec(toSql(plan()));
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM files").first<{ n: number }>())!.n).toBe(6);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM links").first<{ n: number }>())!.n).toBe(3);
+  });
+
+  it("emits no raw sql with values outside string literals", () => {
+    expect(sqlText()).not.toMatch(/Exp6\.png|Full9\.png|thumbnail/);
+  });
+
+  it("imported rows work through the real routes", async () => {
+    await exec(toSql(plan()));
+    expect((await call("https://ss.nvld.dev/u/Pub1.png", { redirect: "manual" })).status).toBe(302);
+    expect((await call("https://ss.nvld.dev/raw/Pw4.png", { redirect: "manual" })).status).toBe(404);
+    const form = await call("https://ss.nvld.dev/view/Pw4.png");
+    expect(await form.text()).toContain('type="password"');
+    expect((await call("https://ss.nvld.dev/u/Exp6.png", { redirect: "manual" })).status).toBe(404);
+    const go = await call("https://ss.nvld.dev/go/docs", { redirect: "manual" });
+    expect(go.status).toBe(302);
+    expect(go.headers.get("location")).toContain("example.com");
+    expect(go.headers.get("location")).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe("parseArgs", () => {
+  it("accepts a valid command line", () => {
+    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--dry-run"])).toEqual({ exportDir: "dir", owner: OWNER, remote: false, dryRun: true });
+    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--remote"]).remote).toBe(true);
+  });
+  it("rejects an invalid owner id and missing flags", () => {
+    expect(() => parseArgs(["--export", "d", "--owner", "usr_nope"])).toThrow(/owner/);
+    expect(() => parseArgs(["--owner", OWNER])).toThrow(/--export/);
+    expect(() => parseArgs(["--export", "d"])).toThrow(/--owner/);
+  });
+});

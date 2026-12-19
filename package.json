@@ -9,7 +9,7 @@
     "build": "bun run design:copy && wrangler deploy --dry-run --outdir dist",
     "types": "wrangler types --strict-vars=false",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "deploy": "wrangler d1 migrations apply ss --remote && wrangler deploy",
     "dev": "bun run design:copy && wrangler dev"
   },

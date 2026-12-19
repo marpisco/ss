@@ -1,19 +1,11 @@
 import { authenticateToken } from "../auth/token";
-import { MAX_DESTINATION_LENGTH, NAME_RETRIES } from "../config";
+import { NAME_RETRIES } from "../config";
 import { createLink } from "../db/links";
+import { validateDestination } from "../lib/destination";
 import { json } from "../lib/http";
 import { randomCode } from "../lib/names";
 
-/** http(s) only, parseable, not absurdly long. Returns the normalized destination or null. */
-export function validateDestination(raw: unknown): string | null {
-  if (typeof raw !== "string" || raw.length > MAX_DESTINATION_LENGTH) return null;
-  try {
-    const url = new URL(raw);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
+export { validateDestination };
 
 export async function handleShorten(request: Request, env: Env): Promise<Response> {
   const auth = await authenticateToken(request, env);
