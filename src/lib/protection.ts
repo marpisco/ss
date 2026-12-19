@@ -27,6 +27,7 @@ export async function applyFileProtection(env: Env, file: FileRow, next: Protect
     await copyObject(env.PRIVATE, env.FILES, file.name, PUBLIC_FILE_CACHE_CONTROL);
     await setProtection(env.DB, file.name, next);
     await env.PRIVATE.delete(file.name);
+    await purgeFileCaches(env, file.name, now); // the edge may still hold 404s from while it was private
   } else {
     await setProtection(env.DB, file.name, next);
   }

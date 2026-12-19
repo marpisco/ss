@@ -204,6 +204,15 @@ describe("make private and make public", () => {
     expect(await fileRow("A.png")).toMatchObject({ private: 0, password_hash: null, max_views: null });
   });
 
+  it("make public purges the public URLs too, so cached 404s from the private time go away", async () => {
+    await seedFile({ name: "A.png", passwordHash: ZIPLINE_HASH, body: "BYTES" });
+    expect((await post("/dashboard/files/A.png/make-public")).status).toBe(303);
+    expect(purgeCalls.flatMap((c) => c.body.files ?? []).sort()).toEqual([
+      "https://cdn.marcopisco.com/view/A.png", "https://files.nvld.dev/A.png", "https://ss.nvld.dev/view/A.png",
+    ]);
+    expect(purgeCalls.flatMap((c) => c.body.prefixes ?? [])).toEqual(["files.nvld.dev/A.png"]);
+  });
+
   it("both need CSRF and the owner", async () => {
     await seedFile({ name: "A.png" });
     await seedFile({ name: "B.png", passwordHash: ZIPLINE_HASH });
