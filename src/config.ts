@@ -18,3 +18,6 @@ export const UNLOCK_COOKIE_TTL_S = 60 * 60;
 /** How long one counted view of a protected file may fetch its bytes (Range requests while it plays). */
 export const VIEW_GRANT_TTL_S = 5 * 60;
 export const PUBLIC_FILE_CACHE_CONTROL = "public, max-age=86400";
+/** Page assets served by the Worker's static assets on both hosts (zone routes on nvld.dev). */
+export const SS_CSS_PATH = "/ss.css";
+export const DESIGN_PATH = "/_design/";

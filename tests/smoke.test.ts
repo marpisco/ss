@@ -49,6 +49,23 @@ describe("root page", () => {
 });
 
 describe("CSP", () => {
+  it("on the app host limits styles and fonts to its page assets", async () => {
+    const csp = (await get("https://ss.nvld.dev/")).headers.get("content-security-policy")!;
+    const directive = (name: string) => csp.split(";").map((d) => d.trim()).find((d) => d.startsWith(`${name} `))!;
+    expect(directive("style-src").split(" ")).toEqual(expect.arrayContaining(["https://ss.nvld.dev/ss.css", "https://ss.nvld.dev/_design/"]));
+    expect(directive("font-src").split(" ")).toContain("https://ss.nvld.dev/_design/");
+    expect(directive("style-src")).not.toContain("'self'");
+    expect(directive("font-src")).not.toContain("'self'");
+  });
+
+  it("with one host (local dev) lists its assets once", async () => {
+    const { htmlResponse } = await import("../src/lib/http");
+    const local = "http://localhost:18789";
+    const csp = htmlResponse("<p>x</p>", 200, { ...env, PUBLIC_BASE_URL: local, SHARE_BASE_URL: local }).headers.get("content-security-policy")!;
+    expect(csp).toContain(`style-src ${local}/ss.css ${local}/_design/;`);
+    expect(csp).toContain(`font-src ${local}/_design/;`);
+  });
+
   it("allows the origin of FILES_BASE_URL even when it has a path (a path source would match only that exact path)", async () => {
     const { htmlResponse } = await import("../src/lib/http");
     const res = htmlResponse("<p>x</p>", 200, { ...env, FILES_BASE_URL: "http://localhost:18790/f" });

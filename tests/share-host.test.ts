@@ -45,6 +45,22 @@ describe("share host nvld.dev", () => {
     expect(nf.headers.get("content-security-policy")).toContain("default-src 'none'");
   });
 
+  it("limits styles and fonts to the page assets, never to 'self' (every uploaded file on nvld.dev)", async () => {
+    await seedFile({ name: "Pub1.png" });
+    for (const res of [await call(`${NV}/view/Pub1.png`), await call(`${NV}/nope`)]) {
+      const csp = res.headers.get("content-security-policy")!;
+      const directive = (name: string) => csp.split(";").map((d) => d.trim()).find((d) => d.startsWith(`${name} `))!;
+      expect(directive("style-src").split(" ")).toEqual(expect.arrayContaining(["https://nvld.dev/ss.css", "https://nvld.dev/_design/"]));
+      expect(directive("font-src").split(" ")).toContain("https://nvld.dev/_design/");
+      for (const d of ["style-src", "font-src"]) {
+        expect(directive(d)).not.toContain("'self'");
+        expect(directive(d).split(" ")).not.toContain("https://nvld.dev");
+        expect(directive(d).split(" ")).not.toContain("https://nvld.dev/");
+      }
+      expect(directive("font-src")).not.toContain("ss.css");
+    }
+  });
+
   it("unlocks a protected file on nvld.dev: __Host cookie, no Origin needed, redirect stays on the host", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
     const res = await call(`${NV}/view/Sec1.png`, {

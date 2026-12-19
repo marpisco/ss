@@ -1,3 +1,5 @@
+import { DESIGN_PATH, SS_CSS_PATH } from "../config";
+
 export const NO_STORE = "private, no-store";
 
 export function json(body: unknown, status = 200, headers: HeadersInit = {}): Response {
@@ -16,10 +18,14 @@ export function redirect(location: string, status: 301 | 302 | 303, headers: Hea
 function securityHeaders(env: Env): Record<string, string> {
   const files = new URL(env.FILES_BASE_URL).origin; // a path source would match that exact path only
   const issuer = new URL(env.OIDC_ISSUER).origin;
+  // not 'self': on nvld.dev that is every uploaded file. Pages render on either host, so both hosts' assets are listed.
+  const hosts = [...new Set([env.PUBLIC_BASE_URL, env.SHARE_BASE_URL].map((u) => new URL(u).origin))];
+  const design = hosts.map((h) => `${h}${DESIGN_PATH}`);
+  const styles = hosts.flatMap((h) => [`${h}${SS_CSS_PATH}`, `${h}${DESIGN_PATH}`]);
   return {
     "content-security-policy":
-      `default-src 'none'; img-src 'self' ${files} data:; media-src 'self' ${files}; style-src 'self'; font-src 'self'; ` +
-      `form-action 'self' ${issuer}; base-uri 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; img-src 'self' ${files} data:; media-src 'self' ${files}; style-src ${styles.join(" ")}; ` +
+      `font-src ${design.join(" ")}; form-action 'self' ${issuer}; base-uri 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",
   };
