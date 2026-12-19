@@ -1,0 +1,20 @@
+/*
+  Your theme. Loaded on every page after the design CSS and ss.css, so anything here wins. Empty by default.
+  `bun run design:copy` (part of `bun run build` and `bun run dev`) publishes it at /_design/theme.css.
+
+  Override the design tokens to restyle ss without forking @marpisco/design, for example:
+
+  :root {
+    --bg: #0b0d0c;          page background
+    --surface: #161a17;     panels, previews, inputs
+    --border: #2f3630;
+    --text: #c9d1c9;        body text
+    --heading: #f0f3f0;
+    --muted: #6b736b;
+    --subtle: #9aa39a;
+    --accent: #7ee787;      links, prompt sign, primary buttons
+    --accent-hover: #b6f5bd;
+    --danger: #ff7b72;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+*/
