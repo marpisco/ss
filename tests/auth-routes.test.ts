@@ -61,6 +61,14 @@ describe("login and callback", () => {
     expect(JSON.stringify(s)).not.toContain(id);
   });
 
+  it("a session lasts 7 days: cookie Max-Age and the stored expiry", async () => {
+    const { state, nonce } = await startFlow();
+    const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce })) });
+    expect(sessionCookie(res)).toContain("Max-Age=604800");
+    const [s] = await rows("sessions");
+    expect(Number(s!.expires_at) - Number(s!.created_at)).toBe(7 * 24 * 3600 * 1000);
+  });
+
   it("replaying the same state is refused and sets no cookie", async () => {
     const { state, nonce } = await startFlow();
     const deps = { fetchImpl: tokenFetch(await issuer.sign({ nonce })) };
