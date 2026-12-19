@@ -33,7 +33,7 @@ describe("access", () => {
     const g = await call(`${SS}/dashboard`, { redirect: "manual" });
     expect(g.status).toBe(302);
     expect(g.headers.get("location")).toBe("/auth/login");
-    for (const p of ["/dashboard/files/A.png/delete", "/dashboard/files/A.png/protection", "/dashboard/links", "/dashboard/links/1/delete", "/dashboard/links/1/protection", "/dashboard/tokens", "/dashboard/tokens/x/revoke"]) {
+    for (const p of ["/dashboard/files/A.png/delete", "/dashboard/files/A.png/protection", "/dashboard/files/A.png/make-private", "/dashboard/files/A.png/make-public", "/dashboard/links", "/dashboard/links/1/delete", "/dashboard/links/1/protection", "/dashboard/tokens", "/dashboard/tokens/x/revoke"]) {
       const r = await call(`${SS}${p}`, { method: "POST", body: new URLSearchParams({ csrf: "csrf-token" }), redirect: "manual" });
       expect(r.status, p).toBe(302);
       expect(r.headers.get("location"), p).toBe("/auth/login");
@@ -171,6 +171,78 @@ describe("protection from the dashboard", () => {
   });
 });
 
+describe("make private and make public", () => {
+  it("make private without a password, or with a mismatched confirmation, is refused and moves nothing", async () => {
+    await seedFile({ name: "A.png" });
+    expect((await post("/dashboard/files/A.png/make-private", { password: "", password_confirm: "" })).status).toBe(400);
+    expect((await post("/dashboard/files/A.png/make-private", { password: "abc", password_confirm: "abd" })).status).toBe(400);
+    expect(await env.FILES.head("A.png")).not.toBeNull();
+    expect(await fileRow("A.png")).toMatchObject({ private: 0, password_hash: null });
+    expect(purgeCalls).toHaveLength(0);
+  });
+
+  it("make private sets the argon2id password, moves the object to ss-private and purges the public URLs", async () => {
+    await seedFile({ name: "A.png", body: "BYTES" });
+    const res = await post("/dashboard/files/A.png/make-private", { password: "hunter2", password_confirm: "hunter2" });
+    expect(res.status).toBe(303);
+    expect(await env.FILES.head("A.png")).toBeNull();
+    expect(await (await env.PRIVATE.get("A.png"))!.text()).toBe("BYTES");
+    const row = (await fileRow("A.png"))!;
+    expect(row.private).toBe(1);
+    expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
+    expect(await verifyPassword("hunter2", String(row.password_hash))).toBe(true);
+    expect(purgeCalls.flatMap((c) => c.body.files).sort()).toEqual([
+      "https://cdn.marcopisco.com/view/A.png", "https://files.nvld.dev/A.png", "https://ss.nvld.dev/view/A.png",
+    ]);
+  });
+
+  it("make public removes password and view limit and moves the object back", async () => {
+    await seedFile({ name: "A.png", passwordHash: ZIPLINE_HASH, maxViews: 4, body: "BYTES" });
+    expect((await post("/dashboard/files/A.png/make-public")).status).toBe(303);
+    expect(await env.PRIVATE.head("A.png")).toBeNull();
+    expect((await env.FILES.head("A.png"))?.httpMetadata?.cacheControl).toBe("public, max-age=86400");
+    expect(await fileRow("A.png")).toMatchObject({ private: 0, password_hash: null, max_views: null });
+  });
+
+  it("both need CSRF and the owner", async () => {
+    await seedFile({ name: "A.png" });
+    await seedFile({ name: "B.png", passwordHash: ZIPLINE_HASH });
+    await seedFile({ name: "Theirs.png", ownerId: "usr_OTHER" });
+    expect((await post("/dashboard/files/A.png/make-private", { password: "x", password_confirm: "x" }, { csrf: "wrong" })).status).toBe(403);
+    expect((await post("/dashboard/files/B.png/make-public", {}, { csrf: "wrong" })).status).toBe(403);
+    expect(await fileRow("A.png")).toMatchObject({ private: 0 });
+    expect(await fileRow("B.png")).toMatchObject({ private: 1 });
+    expect((await post("/dashboard/files/Theirs.png/make-private", { password: "x", password_confirm: "x" })).status).toBe(404);
+    expect((await post("/dashboard/files/Theirs.png/make-public")).status).toBe(404);
+  });
+
+  it("the detail page offers the matching action", async () => {
+    await seedFile({ name: "A.png" });
+    await seedFile({ name: "B.png", passwordHash: ZIPLINE_HASH });
+    expect(await (await get("/dashboard/files/A.png")).text()).toContain("make private");
+    const b = await (await get("/dashboard/files/B.png")).text();
+    expect(b).toContain("make public");
+    expect(b).not.toContain("make private");
+  });
+});
+
+describe("rows", () => {
+  it("each file row has open, edit and delete in that order, as buttons", async () => {
+    await seedFile({ name: "A.png" });
+    const html = await (await get("/dashboard")).text();
+    const open = html.indexOf('class="d-btn d-btn--ghost" href="/view/A.png"');
+    const edit = html.indexOf('href="/dashboard/files/A.png">edit');
+    const del = html.indexOf(">delete</button>");
+    expect(open).toBeGreaterThan(-1);
+    expect(edit).toBeGreaterThan(open);
+    expect(del).toBeGreaterThan(edit);
+  });
+  it("no window chrome anywhere", async () => {
+    const html = await (await get("/dashboard")).text();
+    expect(html).not.toContain("d-window");
+  });
+});
+
 describe("links", () => {
   it("creates a link with a vanity; rejects javascript: and a colliding vanity", async () => {
     expect((await post("/dashboard/links", { destination: "https://example.com/x", vanity: "docs" })).status).toBe(303);
@@ -191,6 +263,18 @@ describe("links", () => {
     const mine = (await env.DB.prepare("SELECT id FROM links WHERE code='abc123'").first<{ id: number }>())!.id;
     expect((await post(`/dashboard/links/${mine}/delete`)).status).toBe(303);
     expect(await linkRow("abc123")).toBeNull();
+  });
+
+  it("link rows have open, edit, delete and the edit page shows the protection form", async () => {
+    await seedLink({ code: "abc123", vanity: "docs" });
+    const id = (await env.DB.prepare("SELECT id FROM links").first<{ id: number }>())!.id;
+    const list = await (await get("/dashboard/links")).text();
+    expect(list).toContain(`href="/go/docs">open`);
+    expect(list).toContain(`href="/dashboard/links/${id}">edit`);
+    const detail = await get(`/dashboard/links/${id}`);
+    expect(detail.status).toBe(200);
+    expect(await detail.text()).toContain('name="max_views"');
+    expect((await get("/dashboard/links/99999")).status).toBe(404);
   });
 
   it("sets and removes a password and a view limit on a link", async () => {

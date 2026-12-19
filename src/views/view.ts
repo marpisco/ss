@@ -1,4 +1,4 @@
-import { escapeHtml, linkButton, prompt, terminalWindow } from "@marpisco/design";
+import { escapeHtml, linkButton, section } from "@marpisco/design";
 import type { FileRow } from "../db/files";
 import { previewKind } from "../lib/mime";
 import { layout } from "./layout";
@@ -47,9 +47,9 @@ export function renderViewPage(
       .join("");
   }
 
-  const html = terminalWindow({
-    title: f.name,
-    html: `${prompt({ host: "ss", command: `view ${f.name}` })}
+  const html = section({
+    command: `view ${f.name}`,
+    html: `
 <h1>${escapeHtml(f.originalName)}</h1>
 <p class="ss-meta"><span>${escapeHtml(baseType)}</span><span>${formatSize(f.size)}</span></p>
 ${preview ? `<div class="ss-preview">${preview}</div>` : ""}

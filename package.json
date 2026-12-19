@@ -14,7 +14,7 @@
     "dev": "bun run design:copy && wrangler dev"
   },
   "dependencies": {
-    "@marpisco/design": "github:marpisco/design#v0.1.0",
+    "@marpisco/design": "github:marpisco/design#v0.2.0",
     "argon2-wasm-edge": "^1.0.23",
     "jose": "^6.3.1"
   },

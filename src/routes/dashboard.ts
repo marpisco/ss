@@ -14,7 +14,7 @@ import { randomCode, isValidName } from "../lib/names";
 import { streamObject } from "../lib/stream";
 import { errorPage } from "../views/errors";
 import {
-  dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinks, renderTokens,
+  dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinkDetail, renderLinks, renderTokens,
 } from "../views/dashboard";
 import { buildSxcu } from "../views/sxcu";
 import { validateDestination } from "./shorten";
@@ -75,6 +75,22 @@ async function fileRoutes(
     await deleteFile(env, file.name, Date.now());
     return back("/dashboard");
   }
+  if (tail === "/make-private") {
+    const password = form.get("password");
+    const confirm = form.get("password_confirm");
+    const problem = typeof password !== "string" || password === "" ? "enter a password to make the file private"
+      : password.length > MAX_PASSWORD_LENGTH ? "that password is too long"
+      : password !== confirm ? "the two passwords do not match" : null;
+    if (problem || typeof password !== "string") {
+      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file, errorNotice(problem ?? "enter a password")), 400);
+    }
+    await applyFileProtection(env, file, { passwordHash: await hashPassword(password), maxViews: file.maxViews }, Date.now());
+    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+  }
+  if (tail === "/make-public") {
+    await applyFileProtection(env, file, { passwordHash: null, maxViews: null }, Date.now());
+    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+  }
   if (tail === "/protection") {
     const next = await nextProtection(form, { password: file.passwordHash, maxViews: file.maxViews });
     if (typeof next === "string") {
@@ -93,7 +109,12 @@ async function linksPage(session: SessionRow, env: Env, notes = "", status = 200
 async function linkRoutes(
   tail: string, request: Request, session: SessionRow, env: Env,
 ): Promise<Response> {
-  if (request.method !== "POST") return tail === "" ? linksPage(session, env) : notFound(env);
+  const detail = /^\/(\d+)$/.exec(tail);
+  if (request.method !== "POST") {
+    if (tail === "") return linksPage(session, env);
+    const link = detail ? (await listLinks(env.DB, session.ownerId)).find((l) => l.id === Number(detail[1])) : undefined;
+    return link ? dashboardPage(env, session, "links", String(link.vanity ?? link.code), renderLinkDetail(session, link)) : notFound(env);
+  }
   const form = await requireCsrf(request, session, env);
   if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
 
@@ -123,9 +144,11 @@ async function linkRoutes(
     return back("/dashboard/links");
   }
   const next = await nextProtection(form, { password: link.passwordHash, maxViews: link.maxViews });
-  if (typeof next === "string") return linksPage(session, env, errorNotice(next), 400);
+  if (typeof next === "string") {
+    return dashboardPage(env, session, "links", link.vanity ?? link.code, renderLinkDetail(session, link, errorNotice(next)), 400);
+  }
   await setLinkProtection(env.DB, id, session.ownerId, next);
-  return back("/dashboard/links");
+  return back(`/dashboard/links/${id}`);
 }
 
 async function tokensPage(session: SessionRow, env: Env, created?: string, notes = "", status = 200): Promise<Response> {
@@ -159,7 +182,7 @@ export async function handleDashboard(path: string, request: Request, env: Env):
   if (!session) return redirect("/auth/login", 302, { "cache-control": NO_STORE });
 
   if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
-  const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection)?$/.exec(path);
+  const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/make-private|\/make-public)?$/.exec(path);
   if (files) return fileRoutes(decodeURIComponent(files[1]!), files[2] ?? "", request, session, env);
   const links = /^\/dashboard\/links(\/.*)?$/.exec(path);
   if (links) return linkRoutes(links[1] ?? "", request, session, env);

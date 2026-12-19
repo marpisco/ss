@@ -1,4 +1,4 @@
-import { button, escapeHtml, field, linkButton, notice, prompt, table, terminalWindow } from "@marpisco/design";
+import { button, escapeHtml, field, linkButton, notice, section, table } from "@marpisco/design";
 import { PAGE_SIZE } from "../config";
 import type { FileRow } from "../db/files";
 import type { LinkRow } from "../db/links";
@@ -35,11 +35,18 @@ export function dashboardPage(
   const nav = `<nav class="ss-nav">${link("/dashboard", "files", "files")}${link("/dashboard/links", "links", "links")}${link(
     "/dashboard/tokens", "tokens", "tokens",
   )}${postForm(session, "/auth/logout", button({ label: "sign out", type: "submit", variant: "ghost" }), "ss-inline")}</nav>`;
-  const html = terminalWindow({
-    title: `dashboard ${session.email}`,
-    html: `${prompt({ host: "ss", path: "~/dashboard", command: title })}${nav}${body}`,
+  const html = section({
+    command: `dashboard ${title}`,
+    html: `<div class="ss-wide"><p class="ss-meta">signed in as ${escapeHtml(session.email)}</p>${nav}${body}</div>`,
   });
   return htmlResponse(layout({ title: `${title} · ss`, html }), status, env);
+}
+
+/** open, edit, delete on one line. */
+function rowActions(session: SessionRow, openHref: string, editHref: string, deleteAction: string): string {
+  return `<div class="ss-row-actions">${linkButton({ label: "open", href: openHref, variant: "ghost" })}${linkButton({
+    label: "edit", href: editHref, variant: "ghost",
+  })}${postForm(session, deleteAction, button({ label: "delete", type: "submit", variant: "danger" }), "ss-inline")}</div>`;
 }
 
 export function renderFiles(
@@ -48,17 +55,17 @@ export function renderFiles(
   const search = `<form method="get" action="/dashboard">${field({ label: "search", name: "q", value: q })}<div class="ss-actions">${button({
     label: "search", type: "submit", variant: "ghost",
   })}</div></form>`;
-  const cells = rows.map((f) => [
-    `<a href="/dashboard/files/${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a><br><span class="ss-meta">${escapeHtml(f.originalName)}</span>`,
-    formatSize(f.size),
-    String(f.views),
-    escapeHtml(accessLabel(f)),
-    date(f.createdAt).slice(0, 10),
-    `<a href="${f.private ? `/dashboard/files/${encodeURIComponent(f.name)}/content` : `/view/${encodeURIComponent(f.name)}`}">open</a> ${postForm(
-      session, `/dashboard/files/${encodeURIComponent(f.name)}/delete`,
-      button({ label: "delete", type: "submit", variant: "danger" }), "ss-inline",
-    )}`,
-  ]);
+  const cells = rows.map((f) => {
+    const base = `/dashboard/files/${encodeURIComponent(f.name)}`;
+    return [
+      `<a href="${base}">${escapeHtml(f.name)}</a> <span class="ss-orig ss-meta" title="${escapeHtml(f.originalName)}">${escapeHtml(f.originalName)}</span>`,
+      formatSize(f.size),
+      String(f.views),
+      escapeHtml(accessLabel(f)),
+      date(f.createdAt),
+      rowActions(session, f.private ? `${base}/content` : `/view/${encodeURIComponent(f.name)}`, base, `${base}/delete`),
+    ];
+  });
   const pages = Math.ceil(total / PAGE_SIZE);
   const qs = (p: number) => `/dashboard?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;
   const pager =
@@ -68,7 +75,7 @@ export function renderFiles(
         }</p>`
       : "";
   return `${search}<div class="ss-scroll">${table({
-    columns: ["file", "size", "views", "access", "created", "actions"],
+    columns: ["file", "size", "views", "access", "created", ""],
     rows: cells,
     empty: q ? "no files match this search" : "no files yet",
   })}</div>${pager}`;
@@ -84,29 +91,32 @@ export function renderFileDetail(session: SessionRow, f: FileRow, notes = ""): s
       f.passwordHash ? button({ label: "remove password", type: "submit", name: "action", value: "remove_password", variant: "ghost" }) : ""
     }${f.maxViews !== null ? button({ label: "remove limit", type: "submit", name: "action", value: "remove_limit", variant: "ghost" }) : ""}</div>`,
   );
+  const makeForm = f.private
+    ? `<p class="ss-meta">removes the password and the view limit and moves the file back to the public bucket.</p>${postForm(
+        session, `${base}/make-public`, `<div class="ss-actions">${button({ label: "make public", type: "submit", variant: "primary" })}</div>`,
+      )}`
+    : `<p class="ss-meta">sets a password and moves the file to the private bucket. public links to it stop working.</p>${postForm(
+        session, `${base}/make-private`,
+        `${field({ label: "password", name: "password", type: "password", required: true, autocomplete: "new-password" })}${field({
+          label: "confirm password", name: "password_confirm", type: "password", required: true, autocomplete: "new-password",
+        })}<div class="ss-actions">${button({ label: "make private", type: "submit", variant: "primary" })}</div>`,
+      )}`;
   return `${notes}<h1>${escapeHtml(f.originalName)}</h1>
 <p class="ss-meta"><span>${escapeHtml(f.name)}</span><span>${escapeHtml(f.type)}</span><span>${formatSize(f.size)}</span><span>${f.views} views</span><span>${escapeHtml(accessLabel(f))}</span></p>
 <div class="ss-actions">${linkButton({ label: "open", href: f.private ? `${base}/content` : `/view/${encodeURIComponent(f.name)}` })}${linkButton({ label: "back", href: "/dashboard", variant: "ghost" })}</div>
-<h2>protection</h2>${form}`;
+<h2>${f.private ? "make public" : "make private"}</h2>${makeForm}<h2>protection</h2>${form}`;
 }
 
 export function renderLinks(session: SessionRow, links: LinkRow[], env: Env, notes = ""): string {
   const rows = links.map((l) => {
     const base = `/dashboard/links/${l.id}`;
-    const protect = postForm(
-      session, `${base}/protection`,
-      `${field({ label: "password", name: "password", type: "password", autocomplete: "new-password" })}${field({
-        label: "view limit", name: "max_views", type: "number", value: l.maxViews === null ? "" : String(l.maxViews),
-      })}<div class="ss-actions">${button({ label: "save", type: "submit", name: "action", value: "save", variant: "ghost" })}${
-        l.passwordHash ? button({ label: "remove password", type: "submit", name: "action", value: "remove_password", variant: "ghost" }) : ""
-      }${l.maxViews !== null ? button({ label: "remove limit", type: "submit", name: "action", value: "remove_limit", variant: "ghost" }) : ""}</div>`,
-    );
+    const key = encodeURIComponent(l.vanity ?? l.code);
     return [
-      `<a href="/go/${escapeHtml(l.vanity ?? l.code)}">${escapeHtml(l.vanity ?? l.code)}</a><br><span class="ss-meta">${escapeHtml(l.code)}</span>`,
-      escapeHtml(l.destination),
+      `<a href="${base}">${escapeHtml(l.vanity ?? l.code)}</a> <span class="ss-meta">${escapeHtml(l.code)}</span>`,
+      `<span class="ss-orig ss-wide-cell" title="${escapeHtml(l.destination)}">${escapeHtml(l.destination)}</span>`,
       String(l.views),
       escapeHtml(accessLabel(l)),
-      `${protect}${postForm(session, `${base}/delete`, button({ label: "delete", type: "submit", variant: "danger" }), "ss-inline")}`,
+      rowActions(session, `/go/${key}`, base, `${base}/delete`),
     ];
   });
   const create = postForm(
@@ -116,8 +126,24 @@ export function renderLinks(session: SessionRow, links: LinkRow[], env: Env, not
     })}<div class="ss-actions">${button({ label: "create link", type: "submit", variant: "primary" })}</div>`,
   );
   return `${notes}${create}<div class="ss-scroll">${table({
-    columns: ["link", "destination", "views", "access", "actions"], rows, empty: "no links yet",
+    columns: ["link", "destination", "views", "access", ""], rows, empty: "no links yet",
   })}</div><p class="ss-meta">short links live at ${escapeHtml(env.PUBLIC_BASE_URL)}/go/&lt;code&gt;</p>`;
+}
+
+export function renderLinkDetail(session: SessionRow, l: LinkRow, notes = ""): string {
+  const base = `/dashboard/links/${l.id}`;
+  const form = postForm(
+    session, `${base}/protection`,
+    `${field({ label: "new password", name: "password", type: "password", autocomplete: "new-password", hint: "leave empty to keep the current one" })}${field({
+      label: "view limit", name: "max_views", type: "number", value: l.maxViews === null ? "" : String(l.maxViews),
+    })}<div class="ss-actions">${button({ label: "save", type: "submit", name: "action", value: "save", variant: "primary" })}${
+      l.passwordHash ? button({ label: "remove password", type: "submit", name: "action", value: "remove_password", variant: "ghost" }) : ""
+    }${l.maxViews !== null ? button({ label: "remove limit", type: "submit", name: "action", value: "remove_limit", variant: "ghost" }) : ""}</div>`,
+  );
+  return `${notes}<h1>${escapeHtml(l.vanity ?? l.code)}</h1>
+<p class="ss-meta"><span>${escapeHtml(l.destination)}</span><span>${l.views} views</span><span>${escapeHtml(accessLabel(l))}</span></p>
+<div class="ss-actions">${linkButton({ label: "open", href: `/go/${encodeURIComponent(l.vanity ?? l.code)}` })}${linkButton({ label: "back", href: "/dashboard/links", variant: "ghost" })}</div>
+<h2>protection</h2>${form}`;
 }
 
 export function renderTokens(session: SessionRow, tokens: TokenRow[], env: Env, created?: string): string {
