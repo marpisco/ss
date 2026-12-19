@@ -147,6 +147,23 @@ describe("upload", () => {
     expect(await objects()).toHaveLength(0);
   });
 
+  it("a row that disappears during the upload (e.g. swept as stale) discards the object and fails", async () => {
+    const realPut = env.FILES.put.bind(env.FILES);
+    (env.FILES as { put: unknown }).put = async (...args: Parameters<R2Bucket["put"]>) => {
+      await env.DB.prepare("DELETE FROM files").run();
+      return realPut(...args);
+    };
+    try {
+      const res = await upload(png, withLength(png));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "upload_failed" });
+    } finally {
+      (env.FILES as { put: unknown }).put = realPut;
+    }
+    expect(await rows()).toHaveLength(0);
+    expect(await objects()).toHaveLength(0);
+  });
+
   it("an R2 put failure removes the pending row", async () => {
     const realPut = env.FILES.put.bind(env.FILES);
     (env.FILES as { put: unknown }).put = async () => { throw new Error("r2 down"); };

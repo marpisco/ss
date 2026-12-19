@@ -46,8 +46,10 @@ export async function reservePending(
   return res.meta.changes === 1;
 }
 
-export async function markReady(db: D1Database, name: string, size: number): Promise<void> {
-  await db.prepare("UPDATE files SET status='ready', size=? WHERE name=?").bind(size, name).run();
+/** False when the row is gone (e.g. swept as a stale pending upload): the caller must not keep the object. */
+export async function markReady(db: D1Database, name: string, size: number): Promise<boolean> {
+  const res = await db.prepare("UPDATE files SET status='ready', size=? WHERE name=?").bind(size, name).run();
+  return res.meta.changes === 1;
 }
 
 export const findPublicReady = (db: D1Database, name: string) =>

@@ -29,6 +29,12 @@ describe("files", () => {
     expect((await findPublicReady(db(), "A.png"))?.size).toBe(42);
   });
 
+  it("markReady says whether it changed the row", async () => {
+    await reservePending(db(), f("R.png"));
+    expect(await markReady(db(), "R.png", 1)).toBe(true);
+    expect(await markReady(db(), "Gone.png", 1)).toBe(false);
+  });
+
   it("findPublicReady never returns a protected file", async () => {
     await reservePending(db(), f("P.png"));
     await markReady(db(), "P.png", 1);

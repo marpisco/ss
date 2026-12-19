@@ -67,10 +67,14 @@ export async function handleUpload(request: Request, env: Env, ctx: ExecutionCon
     await discard(env, name);
     return json({ error: "size_mismatch" }, 400);
   }
+  let ready = false;
   try {
-    await markReady(env.DB, name, length);
+    ready = await markReady(env.DB, name, length);
   } catch {
-    await discard(env, name);
+    // ready stays false
+  }
+  if (!ready) {
+    await discard(env, name); // never an object without its row
     return json({ error: "upload_failed" }, 500);
   }
   ctx.waitUntil(touchToken(env.DB, auth.id, now));
