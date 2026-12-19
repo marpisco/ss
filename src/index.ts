@@ -6,6 +6,7 @@ import { handleUpload } from "./routes/upload";
 import { handleShare } from "./routes/share";
 import { handleUnlock } from "./routes/unlock";
 import { matchRoute } from "./router";
+import { rootPage } from "./views/root";
 import { errorPage } from "./views/errors";
 
 const ROBOTS = "User-agent: *\nDisallow: /\n";
@@ -39,6 +40,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return handleLogout(request, env);
     case "dashboard":
       return handleDashboard(r.path, request, env);
+    case "root":
+      return rootPage(env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }

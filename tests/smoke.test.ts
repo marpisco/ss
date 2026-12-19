@@ -36,3 +36,26 @@ describe("global headers", () => {
     }
   });
 });
+
+describe("root page", () => {
+  it("shows a small landing page with a link to the dashboard, not a 404", async () => {
+    const res = await get("https://ss.nvld.dev/");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('href="/dashboard"');
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("is not served on the cdn host", async () => {
+    expect((await get("https://cdn.marcopisco.com/")).status).toBe(404);
+  });
+});
+
+describe("CSP", () => {
+  it("allows the origin of FILES_BASE_URL even when it has a path (a path source would match only that exact path)", async () => {
+    const { htmlResponse } = await import("../src/lib/http");
+    const res = htmlResponse("<p>x</p>", 200, { ...env, FILES_BASE_URL: "http://localhost:18790/f" });
+    const csp = res.headers.get("content-security-policy")!;
+    expect(csp).toContain("img-src 'self' http://localhost:18790 data:");
+    expect(csp).toContain("media-src 'self' http://localhost:18790;");
+  });
+});

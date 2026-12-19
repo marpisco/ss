@@ -10,6 +10,11 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
+            // pinned so a developer's local .dev.vars (dev issuer, localhost URLs) cannot change test results
+            PUBLIC_BASE_URL: "https://ss.nvld.dev",
+            FILES_BASE_URL: "https://files.nvld.dev",
+            OIDC_ISSUER: "https://auth.marcopisco.com",
+            OIDC_REDIRECT_URI: "https://ss.nvld.dev/auth/callback",
             OIDC_CLIENT_SECRET: "test-client-secret",
             PURGE_TOKEN: "test-purge",
           },

@@ -14,7 +14,7 @@ export function redirect(location: string, status: 301 | 302 | 303, headers: Hea
 }
 
 function securityHeaders(env: Env): Record<string, string> {
-  const files = env.FILES_BASE_URL;
+  const files = new URL(env.FILES_BASE_URL).origin; // a path source would match that exact path only
   const issuer = new URL(env.OIDC_ISSUER).origin;
   return {
     "content-security-policy":

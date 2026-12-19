@@ -11,5 +11,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "tests", "test-support", "dev/worker", "worker-configuration.d.ts", "env.d.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "test-support", "worker-configuration.d.ts", "env.d.ts", "vitest.config.ts"]
 }

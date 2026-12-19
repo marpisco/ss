@@ -49,13 +49,11 @@ export function renderFiles(
     label: "search", type: "submit", variant: "ghost",
   })}</div></form>`;
   const cells = rows.map((f) => [
-    `<a href="/dashboard/files/${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a>`,
-    escapeHtml(f.originalName),
-    escapeHtml(f.type.split(";")[0]!),
+    `<a href="/dashboard/files/${encodeURIComponent(f.name)}">${escapeHtml(f.name)}</a><br><span class="ss-meta">${escapeHtml(f.originalName)}</span>`,
     formatSize(f.size),
     String(f.views),
     escapeHtml(accessLabel(f)),
-    date(f.createdAt),
+    date(f.createdAt).slice(0, 10),
     `<a href="${f.private ? `/dashboard/files/${encodeURIComponent(f.name)}/content` : `/view/${encodeURIComponent(f.name)}`}">open</a> ${postForm(
       session, `/dashboard/files/${encodeURIComponent(f.name)}/delete`,
       button({ label: "delete", type: "submit", variant: "danger" }), "ss-inline",
@@ -70,7 +68,7 @@ export function renderFiles(
         }</p>`
       : "";
   return `${search}<div class="ss-scroll">${table({
-    columns: ["name", "original", "type", "size", "views", "access", "created", "actions"],
+    columns: ["file", "size", "views", "access", "created", "actions"],
     rows: cells,
     empty: q ? "no files match this search" : "no files yet",
   })}</div>${pager}`;
