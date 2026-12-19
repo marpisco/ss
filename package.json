@@ -14,7 +14,7 @@
     "dev": "bun run design:copy && wrangler dev"
   },
   "dependencies": {
-    "@marpisco/design": "github:marpisco/design#v0.2.3",
+    "@marpisco/design": "github:marpisco/design#v0.2.5",
     "argon2-wasm-edge": "^1.0.23",
     "jose": "^6.3.1"
   },
@@ -23,7 +23,7 @@
     "@cloudflare/workers-types": "^5.20261217.1",
     "hash-wasm": "^4.13.0",
     "typescript": "^7.1.2",
-    "vitest": "^4.1.0",
+    "vitest": "^5.1.2",
     "wrangler": "^4.176.0"
   }
 }

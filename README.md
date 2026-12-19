@@ -1,3 +1,5 @@
+![ss banner](.github/banner.svg)
+
 # ss
 
 A private, ShareX-compatible screenshot host on Cloudflare Workers. It replaces Zipline.
@@ -12,6 +14,11 @@ A private, ShareX-compatible screenshot host on Cloudflare Workers. It replaces 
 - Files with a password or a view limit live in `ss-private` and are only streamed by the Worker.
 
 TypeScript, D1, two R2 buckets, static assets, an hourly Cron Trigger. Look from `@marpisco/design`.
+
+[![CI](https://github.com/marpisco/ss/actions/workflows/ci.yml/badge.svg)](https://github.com/marpisco/ss/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/github/license/marpisco/ss)](LICENSE)
+[![Live](https://img.shields.io/badge/live-ss.nvld.dev-7ee787)](https://ss.nvld.dev)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/marpisco/ss)
 
 ## Run locally
 
@@ -44,8 +51,7 @@ IPv6 by /64), `PASSWORD_TARGET_LIMITER` (Rate Limiting, 20/min per file or link)
 
 ## Deploy (Workers Builds)
 
-Build command `bun install && bun run build`, deploy command `bun run deploy`, root `/`.
-Custom-domain routes are added to `wrangler.jsonc` at cut-over.
+Pushing to `main` deploys production: Cloudflare Workers Builds is connected to this repository (build command `bun install && bun run build`, deploy command `bun run deploy`, root `/`) and reports each build on the commit. There is no deploy job in GitHub Actions. The **Deploy to Cloudflare** button above creates your own copy of the Worker; it works once the repository is public (it is private for now).
 
 ## Import from Zipline
 
@@ -58,6 +64,10 @@ Expired files are skipped; password or view-limited files go to `ss-private` wit
 Rows are rejected and listed in the report when a link code or vanity is not routable or collides, or a password hash
 is not argon2 within m <= 65536, t <= 10, p <= 4. Every uploaded object is read back and its sha256 compared; a
 mismatch gets no row and the run exits non-zero.
+
+## Security
+
+See [SECURITY.md](SECURITY.md). Private vulnerability reporting becomes available when the repository is public.
 
 ## Licence
 
