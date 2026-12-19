@@ -18,7 +18,12 @@ const { env, dispose } = await getPlatformProxy<{ FILES: Bucket; PRIVATE: Bucket
 const put = (bucket: Bucket, name: string, file: string, contentType: string) =>
   bucket.put(name, readFileSync(`dev/fixtures/${file}`), { httpMetadata: { contentType } });
 await put(env.FILES, "Txt789.txt", "notes.txt", "text/plain; charset=utf-8");
+await put(env.FILES, "Fjwdsg.png", "sample.png", "image/png");
+await put(env.FILES, "Wide01.png", "shot-wide.png", "image/png");
+await put(env.FILES, "Tall02.png", "shot-tall.png", "image/png");
+await put(env.FILES, "Pho003.jpg", "photo.jpg", "image/jpeg");
 await put(env.PRIVATE, "Prot001.png", "sample.png", "image/png");
 await put(env.PRIVATE, "Lim002.png", "sample.png", "image/png");
+await put(env.PRIVATE, "Sec004.jpg", "photo.jpg", "image/jpeg");
 await dispose();
 console.log("seeded local D1 and R2");

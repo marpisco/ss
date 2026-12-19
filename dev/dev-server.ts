@@ -7,6 +7,9 @@ const ORIGIN = `http://localhost:${PORT}`;
 const DEV_SUB = "usr_01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const FIXTURES: Record<string, { file: string; type: string }> = {
   "Fjwdsg.png": { file: "sample.png", type: "image/png" },
+  "Wide01.png": { file: "shot-wide.png", type: "image/png" },
+  "Tall02.png": { file: "shot-tall.png", type: "image/png" },
+  "Pho003.jpg": { file: "photo.jpg", type: "image/jpeg" },
   "Prot001.png": { file: "sample.png", type: "image/png" },
   "Vid123.webm": { file: "sample.webm", type: "video/webm" },
   "Aud456.mp3": { file: "sample.mp3", type: "audio/mpeg" },
