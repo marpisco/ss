@@ -1,0 +1,181 @@
+import { requireCsrf } from "../auth/csrf";
+import { currentSession } from "../auth/session";
+import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX } from "../config";
+import { findOwnedReady, listFiles } from "../db/files";
+import { createLink, deleteLink, listLinks, setLinkProtection } from "../db/links";
+import type { SessionRow } from "../db/sessions";
+import { createToken, listTokens, revokeToken } from "../db/tokens";
+import { randomToken, sha256Hex } from "../lib/crypto";
+import { deleteFile } from "../lib/deleteFile";
+import { NO_STORE, redirect } from "../lib/http";
+import { hashPassword } from "../lib/password";
+import { applyFileProtection, type Protection } from "../lib/protection";
+import { randomCode, isValidName } from "../lib/names";
+import { streamObject } from "../lib/stream";
+import { errorPage } from "../views/errors";
+import {
+  dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinks, renderTokens,
+} from "../views/dashboard";
+import { buildSxcu } from "../views/sxcu";
+import { validateDestination } from "./shorten";
+
+const VANITY = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_PASSWORD_LENGTH = 1024;
+const MAX_VIEW_LIMIT = 1_000_000_000;
+
+const notFound = (env: Env) => errorPage(env, 404, "not found", "There is nothing at this address.");
+const back = (to: string) => redirect(to, 303, { "cache-control": NO_STORE });
+
+type Current = { password: string | null; maxViews: number | null };
+
+/** Turns the protection form into the new state. A string result is a message for a 400. */
+async function nextProtection(form: FormData, current: Current): Promise<Protection | string> {
+  const action = form.get("action");
+  let passwordHash = current.password;
+  let maxViews = current.maxViews;
+  if (action === "remove_password") passwordHash = null;
+  else if (action === "remove_limit") maxViews = null;
+  else if (action === "save") {
+    const password = form.get("password");
+    if (typeof password === "string" && password !== "") {
+      if (password.length > MAX_PASSWORD_LENGTH) return "that password is too long";
+      passwordHash = await hashPassword(password);
+    }
+    const limit = form.get("max_views");
+    if (typeof limit === "string" && limit.trim() !== "") {
+      const n = Number(limit.trim());
+      if (!/^\d+$/.test(limit.trim()) || n < 1 || n > MAX_VIEW_LIMIT) return "the view limit must be a whole number of 1 or more";
+      maxViews = n;
+    }
+  } else return "unknown action";
+  return { passwordHash, maxViews };
+}
+
+async function filesHome(url: URL, session: SessionRow, env: Env): Promise<Response> {
+  const q = url.searchParams.get("q") ?? "";
+  const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
+  const { rows, total } = await listFiles(env.DB, session.ownerId, { q: q || undefined, page });
+  return dashboardPage(env, session, "files", "files", renderFiles(session, rows, total, q, page));
+}
+
+async function fileRoutes(
+  name: string, tail: string, request: Request, session: SessionRow, env: Env,
+): Promise<Response> {
+  const file = isValidName(name) ? await findOwnedReady(env.DB, name, session.ownerId) : null;
+  if (!file) return notFound(env);
+  const isPost = request.method === "POST";
+
+  if (!isPost && tail === "") return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file));
+  if (!isPost && tail === "/content") return streamObject(file.private ? env.PRIVATE : env.FILES, file.name, request);
+  if (!isPost) return notFound(env);
+
+  const form = await requireCsrf(request, session, env);
+  if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
+  if (tail === "/delete") {
+    await deleteFile(env, file.name, Date.now());
+    return back("/dashboard");
+  }
+  if (tail === "/protection") {
+    const next = await nextProtection(form, { password: file.passwordHash, maxViews: file.maxViews });
+    if (typeof next === "string") {
+      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file, errorNotice(next)), 400);
+    }
+    await applyFileProtection(env, file, next, Date.now());
+    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+  }
+  return notFound(env);
+}
+
+async function linksPage(session: SessionRow, env: Env, notes = "", status = 200): Promise<Response> {
+  return dashboardPage(env, session, "links", "links", renderLinks(session, await listLinks(env.DB, session.ownerId), env, notes), status);
+}
+
+async function linkRoutes(
+  tail: string, request: Request, session: SessionRow, env: Env,
+): Promise<Response> {
+  if (request.method !== "POST") return tail === "" ? linksPage(session, env) : notFound(env);
+  const form = await requireCsrf(request, session, env);
+  if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
+
+  if (tail === "") {
+    const destination = validateDestination(form.get("destination"));
+    const vanityRaw = String(form.get("vanity") ?? "").trim();
+    if (!destination || destination.length > MAX_DESTINATION_LENGTH) {
+      return linksPage(session, env, errorNotice("the destination must be an http or https URL"), 400);
+    }
+    if (vanityRaw && !VANITY.test(vanityRaw)) {
+      return linksPage(session, env, errorNotice("the vanity may only use letters, digits, - and _"), 400);
+    }
+    const link = await createLink(env.DB, {
+      code: randomCode(), vanity: vanityRaw || null, destination, ownerId: session.ownerId, now: Date.now(),
+    });
+    return link ? back("/dashboard/links") : linksPage(session, env, errorNotice("that vanity is already taken"), 409);
+  }
+
+  const m = /^\/(\d+)\/(delete|protection)$/.exec(tail);
+  if (!m) return notFound(env);
+  const id = Number(m[1]);
+  const links = await listLinks(env.DB, session.ownerId);
+  const link = links.find((l) => l.id === id);
+  if (!link) return notFound(env);
+  if (m[2] === "delete") {
+    await deleteLink(env.DB, id, session.ownerId);
+    return back("/dashboard/links");
+  }
+  const next = await nextProtection(form, { password: link.passwordHash, maxViews: link.maxViews });
+  if (typeof next === "string") return linksPage(session, env, errorNotice(next), 400);
+  await setLinkProtection(env.DB, id, session.ownerId, next);
+  return back("/dashboard/links");
+}
+
+async function tokensPage(session: SessionRow, env: Env, created?: string, notes = "", status = 200): Promise<Response> {
+  const body = notes + renderTokens(session, await listTokens(env.DB, session.ownerId), env, created);
+  return dashboardPage(env, session, "tokens", "tokens", body, status);
+}
+
+async function tokenRoutes(
+  tail: string, request: Request, session: SessionRow, env: Env,
+): Promise<Response> {
+  if (request.method !== "POST") return tail === "" ? tokensPage(session, env) : notFound(env);
+  const form = await requireCsrf(request, session, env);
+  if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
+
+  if (tail === "") {
+    const label = String(form.get("label") ?? "").trim();
+    if (!label || label.length > 64) return tokensPage(session, env, undefined, errorNotice("give the token a label of up to 64 characters"), 400);
+    const token = TOKEN_PREFIX + randomToken(32);
+    await createToken(env.DB, {
+      id: randomToken(12), ownerId: session.ownerId, label, tokenHash: await sha256Hex(token), now: Date.now(),
+    });
+    return tokensPage(session, env, token); // shown once, on this response only
+  }
+  const m = /^\/([A-Za-z0-9_-]+)\/revoke$/.exec(tail);
+  if (!m) return notFound(env);
+  return (await revokeToken(env.DB, m[1]!, session.ownerId, Date.now())) ? back("/dashboard/tokens") : notFound(env);
+}
+
+export async function handleDashboard(path: string, request: Request, env: Env): Promise<Response> {
+  const session = await currentSession(request, env, Date.now());
+  if (!session) return redirect("/auth/login", 302, { "cache-control": NO_STORE });
+
+  if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
+  const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection)?$/.exec(path);
+  if (files) return fileRoutes(decodeURIComponent(files[1]!), files[2] ?? "", request, session, env);
+  const links = /^\/dashboard\/links(\/.*)?$/.exec(path);
+  if (links) return linkRoutes(links[1] ?? "", request, session, env);
+  const tokens = /^\/dashboard\/tokens(\/.*)?$/.exec(path);
+  if (tokens) return tokenRoutes(tokens[1] ?? "", request, session, env);
+
+  const sharex = /^\/dashboard\/sharex\/(files|links)\.sxcu$/.exec(path);
+  if (sharex && request.method === "GET") {
+    const kind = sharex[1] as "files" | "links";
+    return new Response(buildSxcu(kind, { publicBase: env.PUBLIC_BASE_URL, token: "PASTE_YOUR_UPLOAD_TOKEN" }), {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "content-disposition": `attachment; filename="ss-${kind}.sxcu"`,
+        "cache-control": NO_STORE,
+      },
+    });
+  }
+  return notFound(env);
+}

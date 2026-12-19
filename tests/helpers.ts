@@ -82,3 +82,14 @@ export async function seedLink(l: { code: string; vanity?: string | null; destin
 export const ZIPLINE_HASH =
   "$argon2id$v=19$m=65536,t=3,p=4$dTa5NzHGVMUNfneDlTPp7A$9RJPRKnR4L/l7DdizEQwyDCADWzeslb5dymj3RZMNU8";
 export const ZIPLINE_PASSWORD = "zipline-pass";
+
+export async function signIn(ownerId = OWNER): Promise<{ cookie: string; csrf: string }> {
+  const { createSession } = await import("../src/db/sessions");
+  const { sha256Hex } = await import("../src/lib/crypto");
+  const id = `sid-${ownerId}`;
+  await createSession(env.DB, {
+    idHash: await sha256Hex(id), ownerId, email: "marco@example.test", name: "Marco", csrf: "csrf-token",
+    idToken: "id-token", now: 1, expiresAt: Date.now() + 3_600_000,
+  });
+  return { cookie: `__Host-ss_session=${id}`, csrf: "csrf-token" };
+}

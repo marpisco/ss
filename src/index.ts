@@ -1,3 +1,4 @@
+import { handleDashboard } from "./routes/dashboard";
 import { handleCallback, handleLogin, handleLogout } from "./routes/auth";
 import { handleShorten } from "./routes/shorten";
 import { handleUpload } from "./routes/upload";
@@ -35,6 +36,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return handleCallback(request, env);
     case "logout":
       return handleLogout(request, env);
+    case "dashboard":
+      return handleDashboard(r.path, request, env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }

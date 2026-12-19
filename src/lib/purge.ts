@@ -1,3 +1,5 @@
+import { addPendingPurge } from "../db/sessions";
+
 /** `PURGE_ZONES` is "host-suffix=zoneId,host-suffix=zoneId". */
 function zoneFor(env: Env, url: string): string | null {
   const host = new URL(url).hostname;
@@ -37,4 +39,16 @@ export async function purgeUrls(env: Env, urls: string[], fetchImpl: typeof fetc
     }
   }
   return allOk;
+}
+
+/**
+ * Drops the view pages from this data centre's Cache API, purges every cached URL of a public file,
+ * and queues the URLs for the hourly job when the purge fails (the caller's work still succeeds).
+ */
+export async function purgeFileCaches(env: Env, name: string, now: number, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const urls = publicFileUrls(env, name);
+  for (const u of urls.slice(1)) await caches.default.delete(new Request(u));
+  if (!(await purgeUrls(env, urls, fetchImpl))) {
+    for (const u of urls) await addPendingPurge(env.DB, u, now);
+  }
 }
