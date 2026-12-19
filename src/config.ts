@@ -7,6 +7,8 @@ export const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
 export const PENDING_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
 export const REQUIRED_GROUP = "ss";
 export const SESSION_COOKIE = "__Host-ss_session";
+/** Binds an OIDC flow to the browser that started it (login CSRF / code injection). */
+export const FLOW_COOKIE = "__Host-ss_flow";
 export const PAGE_SIZE = 50;
 export const TEXT_PREVIEW_BYTES = 65536;
 export const MAX_DESTINATION_LENGTH = 2048;

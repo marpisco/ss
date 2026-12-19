@@ -32,11 +32,11 @@ export async function deleteSession(db: D1Database, idHash: string): Promise<voi
 
 export async function saveFlow(
   db: D1Database,
-  f: { state: string; nonce: string; codeVerifier: string; now: number; expiresAt: number },
+  f: { state: string; nonce: string; codeVerifier: string; browserHash: string; now: number; expiresAt: number },
 ): Promise<void> {
   await db
-    .prepare("INSERT INTO oidc_flows (state, nonce, code_verifier, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(f.state, f.nonce, f.codeVerifier, f.now, f.expiresAt)
+    .prepare("INSERT INTO oidc_flows (state, nonce, code_verifier, browser_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(f.state, f.nonce, f.codeVerifier, f.browserHash, f.now, f.expiresAt)
     .run();
 }
 
@@ -45,13 +45,13 @@ export async function takeFlow(
   db: D1Database,
   state: string,
   now: number,
-): Promise<{ nonce: string; codeVerifier: string } | null> {
+): Promise<{ nonce: string; codeVerifier: string; browserHash: string } | null> {
   const r = await db
-    .prepare("DELETE FROM oidc_flows WHERE state=? RETURNING nonce, code_verifier, expires_at")
+    .prepare("DELETE FROM oidc_flows WHERE state=? RETURNING nonce, code_verifier, browser_hash, expires_at")
     .bind(state)
-    .first<{ nonce: string; code_verifier: string; expires_at: number }>();
+    .first<{ nonce: string; code_verifier: string; browser_hash: string; expires_at: number }>();
   if (!r || r.expires_at <= now) return null;
-  return { nonce: r.nonce, codeVerifier: r.code_verifier };
+  return { nonce: r.nonce, codeVerifier: r.code_verifier, browserHash: r.browser_hash };
 }
 
 export async function addPendingPurge(db: D1Database, url: string, now: number): Promise<void> {

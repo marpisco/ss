@@ -16,17 +16,23 @@ beforeEach(resetDb);
 const rows = async (t: string) => (await env.DB.prepare(`SELECT * FROM ${t}`).all<Record<string, unknown>>()).results;
 const tokenFetch = (idToken: string) => (async () => new Response(JSON.stringify({ id_token: idToken }))) as typeof fetch;
 
+const FLOW_COOKIE = "__Host-ss_flow";
+let browser = ""; // the flow cookie of the "current browser", set by startFlow
+
 async function startFlow() {
   const res = await handleLogin(new Request("https://ss.nvld.dev/auth/login"), env);
   const u = new URL(res.headers.get("location")!);
+  browser = res.headers.get("set-cookie")?.split(";")[0] ?? "";
   return { res, state: u.searchParams.get("state")!, nonce: u.searchParams.get("nonce")!, challenge: u.searchParams.get("code_challenge")! };
 }
-async function callback(query: string, deps: { fetchImpl: typeof fetch }) {
+async function callback(query: string, deps: { fetchImpl: typeof fetch }, cookie: string | null = browser) {
   const ctx = createExecutionContext();
-  const res = await handleCallback(new Request(`https://ss.nvld.dev/auth/callback?${query}`), env, { getKey: issuer.getKey, ...deps });
+  const headers = cookie ? { cookie } : undefined;
+  const res = await handleCallback(new Request(`https://ss.nvld.dev/auth/callback?${query}`, { headers }), env, { getKey: issuer.getKey, ...deps });
   await waitOnExecutionContext(ctx);
   return res;
 }
+const sessionCookie = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith("__Host-ss_session="));
 
 describe("login and callback", () => {
   it("login redirects to the issuer and stores the flow with a matching PKCE challenge", async () => {
@@ -44,7 +50,7 @@ describe("login and callback", () => {
     const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce })) });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/dashboard");
-    const cookie = res.headers.get("set-cookie")!;
+    const cookie = sessionCookie(res)!;
     expect(cookie).toMatch(/^__Host-ss_session=[A-Za-z0-9_-]{40,}; /);
     for (const a of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) expect(cookie).toContain(a);
     const [s] = await rows("sessions");
@@ -61,14 +67,14 @@ describe("login and callback", () => {
     expect((await callback(`code=abc&state=${state}`, deps)).status).toBe(302);
     const again = await callback(`code=abc&state=${state}`, deps);
     expect(again.status).toBe(400);
-    expect(again.headers.get("set-cookie")).toBeNull();
+    expect(sessionCookie(again)).toBeUndefined();
     expect(await rows("sessions")).toHaveLength(1);
   });
 
   it("an unknown or expired state is refused", async () => {
     const deps = { fetchImpl: tokenFetch(await issuer.sign()) };
     expect((await callback("code=abc&state=nope", deps)).status).toBe(400);
-    await saveFlow(env.DB, { state: "old", nonce: "nonce-1", codeVerifier: "v", now: 1, expiresAt: 2 });
+    await saveFlow(env.DB, { state: "old", nonce: "nonce-1", codeVerifier: "v", browserHash: await sha256Hex("b"), now: 1, expiresAt: 2 });
     const res = await callback("code=abc&state=old", deps);
     expect(res.status).toBe(400);
     expect(await rows("sessions")).toHaveLength(0);
@@ -79,7 +85,7 @@ describe("login and callback", () => {
     const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce, groups: ["other"] })) });
     expect(res.status).toBe(403);
     expect(await res.text()).toContain("Your account is not allowed to use the screenshot dashboard.");
-    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(sessionCookie(res)).toBeUndefined();
     expect(await rows("sessions")).toHaveLength(0);
   });
 
@@ -88,6 +94,40 @@ describe("login and callback", () => {
     const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce: "attacker" })) });
     expect(res.status).toBe(400);
     expect(await rows("sessions")).toHaveLength(0);
+  });
+
+  it("login sets an HttpOnly Secure SameSite=Lax flow cookie for 10 minutes and stores only its SHA-256", async () => {
+    await startFlow();
+    expect(browser).toMatch(/^__Host-ss_flow=[A-Za-z0-9_-]{40,}$/);
+    const [cookie] = (await handleLogin(new Request("https://ss.nvld.dev/auth/login"), env)).headers.getSetCookie();
+    for (const a of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/", "Max-Age=600"]) expect(cookie).toContain(a);
+    const flows = await rows("oidc_flows");
+    const value = browser.split("=")[1]!;
+    expect(flows.map((f) => f.browser_hash)).toContain(await sha256Hex(value));
+    expect(JSON.stringify(flows)).not.toContain(value);
+  });
+
+  it("a callback without the flow cookie is refused and creates no session", async () => {
+    const { state, nonce } = await startFlow();
+    const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce })) }, null);
+    expect(res.status).toBe(400);
+    expect(sessionCookie(res)).toBeUndefined();
+    expect(await rows("sessions")).toHaveLength(0);
+  });
+
+  it("a callback carrying another browser's flow cookie is refused (login CSRF / code injection)", async () => {
+    const { state, nonce } = await startFlow(); // the attacker's flow
+    await startFlow(); // the victim's own browser has a different flow cookie
+    const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce })) }, browser);
+    expect(res.status).toBe(400);
+    expect(sessionCookie(res)).toBeUndefined();
+    expect(await rows("sessions")).toHaveLength(0);
+  });
+
+  it("the callback clears the flow cookie", async () => {
+    const { state, nonce } = await startFlow();
+    const res = await callback(`code=abc&state=${state}`, { fetchImpl: tokenFetch(await issuer.sign({ nonce })) });
+    expect(res.headers.getSetCookie()).toContain(`${FLOW_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
   });
 
   it("error=access_denied shows an error page and creates nothing", async () => {

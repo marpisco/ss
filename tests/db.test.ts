@@ -87,10 +87,10 @@ describe("links", () => {
 
 describe("sessions and flows", () => {
   it("takeFlow is single use and expires", async () => {
-    await saveFlow(db(), { state: "s1", nonce: "n", codeVerifier: "v", now, expiresAt: now + 1000 });
-    expect(await takeFlow(db(), "s1", now)).toEqual({ nonce: "n", codeVerifier: "v" });
+    await saveFlow(db(), { state: "s1", nonce: "n", codeVerifier: "v", browserHash: "h", now, expiresAt: now + 1000 });
+    expect(await takeFlow(db(), "s1", now)).toEqual({ nonce: "n", codeVerifier: "v", browserHash: "h" });
     expect(await takeFlow(db(), "s1", now)).toBeNull();
-    await saveFlow(db(), { state: "s2", nonce: "n", codeVerifier: "v", now, expiresAt: now + 1000 });
+    await saveFlow(db(), { state: "s2", nonce: "n", codeVerifier: "v", browserHash: "h", now, expiresAt: now + 1000 });
     expect(await takeFlow(db(), "s2", now + 1001)).toBeNull();
   });
 

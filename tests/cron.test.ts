@@ -80,7 +80,7 @@ describe("runScheduled", () => {
   it("sweeps expired sessions and flows", async () => {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO sessions VALUES ('h','o','e','n','c','t',1,5)"),
-      env.DB.prepare("INSERT INTO oidc_flows VALUES ('s','n','v',1,5)"),
+      env.DB.prepare("INSERT INTO oidc_flows (state, nonce, code_verifier, created_at, expires_at) VALUES ('s','n','v',1,5)"),
     ]);
     await runScheduled(env, NOW);
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())!.n).toBe(0);
