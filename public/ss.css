@@ -1,0 +1,13 @@
+.ss-preview { max-width: 100%; margin: 16px 0; }
+.ss-preview img, .ss-preview video { max-width: 100%; height: auto; display: block; background: var(--surface); }
+.ss-preview audio { width: 100%; }
+.ss-preview pre { max-height: 480px; overflow: auto; margin: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word; }
+.ss-meta { color: var(--subtle); font-size: 14px; }
+.ss-meta span + span::before { content: " · "; color: var(--muted); }
+.ss-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.ss-inline { display: inline; margin: 0; }
+.ss-nav { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+.ss-nav a[aria-current="page"] { color: var(--heading); }
+.ss-scroll { overflow-x: auto; }
+.ss-token { word-break: break-all; color: var(--accent); }
+@media (max-width: 480px) { .ss-actions { flex-direction: column; } }

@@ -1,6 +1,27 @@
+import { matchRoute } from "./router";
+import { errorPage } from "./views/errors";
+
+const ROBOTS = "User-agent: *\nDisallow: /\n";
+
+async function route(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const r = matchRoute(url.host, request.method, url.pathname, env.CDN_HOST);
+  switch (r.kind) {
+    case "robots":
+      return new Response(ROBOTS, {
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+      });
+    default:
+      return errorPage(env, 404, "not found", "There is nothing at this address.");
+  }
+}
+
 export default {
-  async fetch(_request: Request, _env: Env, _ctx: ExecutionContext): Promise<Response> {
-    return new Response("Not found", { status: 404 });
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const res = await route(request, env, ctx);
+    const out = new Response(res.body, res);
+    out.headers.set("x-robots-tag", "noindex, nofollow");
+    return out;
   },
   async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {},
 } satisfies ExportedHandler<Env>;
