@@ -93,6 +93,19 @@ describe("share host nvld.dev", () => {
   });
 });
 
+describe("hosts", () => {
+  it("answers 404 on a host that is neither the app nor the share host", async () => {
+    for (const url of ["https://evil.example/dashboard", "https://evil.example/", "https://files.nvld.dev/view/Pub1.png"]) {
+      expect((await call(url, { redirect: "manual" })).status).toBe(404);
+    }
+  });
+
+  it("matches the host name without the port", async () => {
+    expect((await call("https://nvld.dev:8443/dashboard", { redirect: "manual" })).status).toBe(404);
+    expect((await call("https://ss.nvld.dev:8443/")).status).toBe(200);
+  });
+});
+
 describe("app host ss.nvld.dev redirects share paths", () => {
   it.each(["/u/Pub1.png", "/view/Pub1.png", "/view/Pub1.png/file", "/go/docs"])("301 for %s", async (path) => {
     const res = await call(`${APP}${path}`, { redirect: "manual" });

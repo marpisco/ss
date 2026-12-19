@@ -55,15 +55,16 @@ function matchAny(method: string, pathname: string): Route {
 }
 
 /**
- * Pure routing: host, method and path to a Route. HEAD counts as GET.
+ * Pure routing: host name (no port), method and path to a Route. HEAD counts as GET.
  * `shareHost` serves only share links; on the app host those paths are `moved` (POSTs are not found).
- * When both hosts are the same (local dev) nothing is restricted.
+ * Any other host gets nothing. When both hosts are the same (local dev) nothing is restricted.
  */
 export function matchRoute(host: string, method: string, pathname: string, shareHost: string, appHost: string): Route {
   const m = method === "HEAD" ? "GET" : method;
   const route = matchAny(m, pathname);
   if (shareHost === appHost) return route;
   if (host === shareHost) return SHARE_HOST_KINDS.has(route.kind) ? route : NOT_FOUND;
+  if (host !== appHost) return NOT_FOUND;
   if (MOVED_KINDS.has(route.kind)) return { kind: "moved" };
   if (route.kind === "viewUnlock" || route.kind === "goUnlock") return NOT_FOUND;
   return route;

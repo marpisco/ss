@@ -41,8 +41,8 @@ describe("matchRoute on the ss host", () => {
   });
 
   it("is one host when share and app hosts are equal (local dev): nothing moves", () => {
-    expect(matchRoute("localhost:18789", "GET", "/view/A.png", "localhost:18789", "localhost:18789")).toEqual({ kind: "view", value: "A.png" });
-    expect(matchRoute("localhost:18789", "GET", "/dashboard", "localhost:18789", "localhost:18789")).toEqual({ kind: "dashboard", path: "/dashboard" });
+    expect(matchRoute("localhost", "GET", "/view/A.png", "localhost", "localhost")).toEqual({ kind: "view", value: "A.png" });
+    expect(matchRoute("localhost", "GET", "/dashboard", "localhost", "localhost")).toEqual({ kind: "dashboard", path: "/dashboard" });
   });
 
   it.each<[string, string, Route]>([
@@ -68,7 +68,9 @@ describe("matchRoute on the ss host", () => {
   it("keeps the case of names", () => {
     expect(route(NVLD, "GET", "/view/fjwdsg.png")).toEqual({ kind: "view", value: "fjwdsg.png" });
   });
-  it("treats an unknown host like ss", () => {
-    expect(matchRoute("localhost:18789", "GET", "/dashboard", NVLD, SS)).toEqual({ kind: "dashboard", path: "/dashboard" });
+  it.each(["evil.example", "localhost", "files.nvld.dev", "nvld.dev.evil.example"])("answers nothing on the unknown host %s", (host) => {
+    for (const [method, path] of [["GET", "/dashboard"], ["GET", "/"], ["POST", "/api/upload"], ["GET", "/view/A.png"], ["GET", "/raw/A.png"]] as const) {
+      expect(matchRoute(host, method, path, NVLD, SS)).toEqual(nf);
+    }
   });
 });

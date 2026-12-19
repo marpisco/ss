@@ -15,7 +15,9 @@ const ROBOTS = "User-agent: *\nDisallow: /\n";
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const r = matchRoute(url.host, request.method, url.pathname, new URL(env.SHARE_BASE_URL).host, new URL(env.PUBLIC_BASE_URL).host);
+  const r = matchRoute(
+    url.hostname, request.method, url.pathname, new URL(env.SHARE_BASE_URL).hostname, new URL(env.PUBLIC_BASE_URL).hostname,
+  );
   switch (r.kind) {
     case "moved":
       return redirect(`${env.SHARE_BASE_URL}${url.pathname}${url.search}`, 301, { "cache-control": PUBLIC_FILE_CACHE_CONTROL });
