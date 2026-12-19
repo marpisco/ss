@@ -1,5 +1,5 @@
 import { PUBLIC_FILE_CACHE_CONTROL } from "../config";
-import { setProtection, type FileRow } from "../db/files";
+import { claimFile, findAny, releaseFile, setProtection, type FileRow } from "../db/files";
 import { purgeFileCaches } from "./purge";
 
 export type Protection = { passwordHash: string | null; maxViews: number | null };
@@ -14,21 +14,47 @@ async function copyObject(from: R2Bucket, to: R2Bucket, name: string, cacheContr
 
 /**
  * Changes protection and moves the object between ss-files and ss-private when the file crosses the line.
- * Copy first, then the row, then delete the source, so a failure in between never loses the bytes.
+ * The row is marked busy for the whole move, so a delete (or a second move) is refused meanwhile instead of
+ * leaving a copy behind. Copy first, then the row, then delete the source, so a failure in between never loses
+ * the bytes; a failure settles the file on the spot, or the hourly job does if that fails too.
+ * "busy": another move or delete holds the file, or `file` is stale (it already changed side). Nothing changed.
  */
-export async function applyFileProtection(env: Env, file: FileRow, next: Protection, now: number): Promise<void> {
+export async function applyFileProtection(
+  env: Env, file: FileRow, next: Protection, now: number,
+): Promise<"done" | "busy"> {
   const willProtect = next.passwordHash !== null || next.maxViews !== null;
-  if (!file.private && willProtect) {
-    await copyObject(env.FILES, env.PRIVATE, file.name);
-    await setProtection(env.DB, file.name, next);
-    await env.FILES.delete(file.name);
-    await purgeFileCaches(env, file.name, now);
-  } else if (file.private && !willProtect) {
-    await copyObject(env.PRIVATE, env.FILES, file.name, PUBLIC_FILE_CACHE_CONTROL);
-    await setProtection(env.DB, file.name, next);
-    await env.PRIVATE.delete(file.name);
-    await purgeFileCaches(env, file.name, now); // the edge may still hold 404s from while it was private
-  } else {
-    await setProtection(env.DB, file.name, next);
+  if (file.private === willProtect) {
+    return (await setProtection(env.DB, file.name, next, file.private)) ? "done" : "busy";
   }
+  if (!(await claimFile(env.DB, file.name, now, file.private))) return "busy";
+  const [from, to] = file.private ? [env.PRIVATE, env.FILES] : [env.FILES, env.PRIVATE];
+  try {
+    await copyObject(from, to, file.name, willProtect ? undefined : PUBLIC_FILE_CACHE_CONTROL);
+    await setProtection(env.DB, file.name, next);
+    await from.delete(file.name);
+    await releaseFile(env.DB, file.name);
+  } catch (e) {
+    await settleFile(env, file.name, now).catch(() => undefined);
+    throw e;
+  }
+  // public to private: drop the public copies; private to public: the edge may still hold 404s from while it was private
+  await purgeFileCaches(env, file.name, now);
+  return "done";
+}
+
+/**
+ * Finishes or rolls back a move or delete that stopped half-way, for a row marked busy: the bucket the row points to
+ * is the truth. The copy in the other bucket goes only once the row's bucket has the object (a lone copy in the wrong
+ * bucket is copied over first), so the only copy is never lost. Touches only this row's own objects. Clears the mark.
+ */
+export async function settleFile(env: Env, name: string, now: number): Promise<void> {
+  const file = await findAny(env.DB, name);
+  if (!file) return;
+  const [home, other] = file.private ? [env.PRIVATE, env.FILES] : [env.FILES, env.PRIVATE];
+  if (!(await home.head(name)) && (await other.head(name))) {
+    await copyObject(other, home, name, file.private ? undefined : PUBLIC_FILE_CACHE_CONTROL);
+  }
+  if (await home.head(name)) await other.delete(name);
+  await releaseFile(env.DB, name);
+  await purgeFileCaches(env, name, now); // either side may have been public a moment ago
 }

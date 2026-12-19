@@ -5,6 +5,10 @@ export const NAME_RETRIES = 5;
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
 export const PENDING_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
+/** A move or delete still marked busy after this died half-way; the hourly job settles it. */
+export const STUCK_BUSY_MAX_AGE_MS = 60 * 60 * 1000;
+/** Shown when a move or delete is refused because another one holds the file. */
+export const FILE_BUSY_MESSAGE = "the file is busy, try again in a moment";
 export const REQUIRED_GROUP = "ss";
 export const SESSION_COOKIE = "__Host-ss_session";
 /** Binds an OIDC flow to the browser that started it (login CSRF / code injection). */

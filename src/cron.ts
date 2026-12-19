@@ -1,14 +1,30 @@
-import { CRON_BATCH, PENDING_UPLOAD_MAX_AGE_MS } from "./config";
-import { deleteRow, listExpired, listStalePending } from "./db/files";
+import { CRON_BATCH, PENDING_UPLOAD_MAX_AGE_MS, STUCK_BUSY_MAX_AGE_MS } from "./config";
+import { deleteRow, listExpired, listStalePending, listStuck } from "./db/files";
 import { clearPendingPurge, listPendingPurges, sweepExpired } from "./db/sessions";
 import { deleteFile } from "./lib/deleteFile";
+import { settleFile } from "./lib/protection";
 import { purgeUrls } from "./lib/purge";
 
 const logFailure = (step: string, name: string, e: unknown) =>
   console.error(JSON.stringify({ event: "cron_failed", step, name, error: String(e) }));
 
-/** One failing item is logged and never stops the rest. */
-export async function runScheduled(env: Env, now: number): Promise<{ expired: number; stale: number; purged: number }> {
+/**
+ * One failing item is logged and never stops the rest. Only rows lead to objects: an object with no row is never
+ * touched (an import uploads objects hours before it writes their rows).
+ */
+export async function runScheduled(
+  env: Env, now: number,
+): Promise<{ settled: number; expired: number; stale: number; purged: number }> {
+  let settled = 0;
+  for (const name of await listStuck(env.DB, now - STUCK_BUSY_MAX_AGE_MS, CRON_BATCH)) {
+    try {
+      await settleFile(env, name, now);
+      settled++;
+    } catch (e) {
+      logFailure("settle", name, e);
+    }
+  }
+
   let expired = 0;
   for (const name of await listExpired(env.DB, now, CRON_BATCH)) {
     try {
@@ -40,5 +56,5 @@ export async function runScheduled(env: Env, now: number): Promise<{ expired: nu
   }
 
   await sweepExpired(env.DB, now);
-  return { expired, stale, purged };
+  return { settled, expired, stale, purged };
 }

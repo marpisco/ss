@@ -126,15 +126,46 @@ export async function listStalePending(db: D1Database, olderThan: number, limit:
  */
 export const isSealed = (f: FileRow): boolean => f.private && f.passwordHash === null && f.maxViews === null;
 
-/** Sets or clears protection. `private` follows from password or limit. */
+/**
+ * Sets or clears protection. `private` follows from password or limit. With `ifIdleAt`, only while no move or delete
+ * holds the row and it is still on that side (`private` as given); false when that check fails.
+ */
 export async function setProtection(
   db: D1Database,
   name: string,
   p: { passwordHash: string | null; maxViews: number | null },
-): Promise<void> {
+  ifIdleAt?: boolean,
+): Promise<boolean> {
   const isPrivate = p.passwordHash !== null || p.maxViews !== null ? 1 : 0;
-  await db
-    .prepare("UPDATE files SET password_hash=?, max_views=?, private=? WHERE name=?")
-    .bind(p.passwordHash, p.maxViews, isPrivate, name)
-    .run();
+  const sql = "UPDATE files SET password_hash=?, max_views=?, private=? WHERE name=?";
+  const res = ifIdleAt === undefined
+    ? await db.prepare(sql).bind(p.passwordHash, p.maxViews, isPrivate, name).run()
+    : await db.prepare(`${sql} AND busy_since IS NULL AND private=?`)
+      .bind(p.passwordHash, p.maxViews, isPrivate, name, ifIdleAt ? 1 : 0).run();
+  return res.meta.changes === 1;
+}
+
+/**
+ * Marks the row busy for a protection move or a delete, so the two never interleave. With `ifPrivate`, only while it
+ * is still on that side. False when another one holds it, it changed side, or it is gone.
+ */
+export async function claimFile(db: D1Database, name: string, now: number, ifPrivate?: boolean): Promise<boolean> {
+  const sql = "UPDATE files SET busy_since=? WHERE name=? AND busy_since IS NULL";
+  const res = ifPrivate === undefined
+    ? await db.prepare(sql).bind(now, name).run()
+    : await db.prepare(`${sql} AND private=?`).bind(now, name, ifPrivate ? 1 : 0).run();
+  return res.meta.changes === 1;
+}
+
+export async function releaseFile(db: D1Database, name: string): Promise<void> {
+  await db.prepare("UPDATE files SET busy_since=NULL WHERE name=?").bind(name).run();
+}
+
+/** Rows marked busy since before `olderThan`: a Worker died half-way through a move or a delete. */
+export async function listStuck(db: D1Database, olderThan: number, limit: number): Promise<string[]> {
+  const r = await db
+    .prepare("SELECT name FROM files WHERE busy_since IS NOT NULL AND busy_since < ? LIMIT ?")
+    .bind(olderThan, limit)
+    .all<{ name: string }>();
+  return r.results.map((x) => x.name);
 }

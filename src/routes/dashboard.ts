@@ -1,6 +1,6 @@
 import { hasCsrfHeader, requireCsrf } from "../auth/csrf";
 import { currentSession } from "../auth/session";
-import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX, UPLOAD_SCRIPT_PATH } from "../config";
+import { FILE_BUSY_MESSAGE, MAX_DESTINATION_LENGTH, TOKEN_PREFIX, UPLOAD_SCRIPT_PATH } from "../config";
 import { findOwnedReady, listFiles, type FileRow } from "../db/files";
 import { createLink, deleteLink, listLinks, setLinkProtection } from "../db/links";
 import type { SessionRow } from "../db/sessions";
@@ -96,9 +96,11 @@ async function fileRoutes(
   if (!form && tail === "/protect") return json({ error: "refused" }, 403);
   if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
   if (tail === "/protect") return protectUploaded(file, form, env);
+  // another move or delete holds the file: nothing changed, the same request works once it is done
+  const busy = () => dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(FILE_BUSY_MESSAGE)), 409);
+  const backToFile = () => back(`/dashboard/files/${encodeURIComponent(file.name)}`);
   if (tail === "/delete") {
-    await deleteFile(env, file.name, Date.now());
-    return back("/dashboard");
+    return (await deleteFile(env, file.name, Date.now())) === "busy" ? busy() : back("/dashboard");
   }
   if (tail === "/make-private") {
     const password = form.get("password");
@@ -108,20 +110,18 @@ async function fileRoutes(
     if (problem || typeof password !== "string") {
       return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(problem ?? "enter a password")), 400);
     }
-    await applyFileProtection(env, file, { passwordHash: await hashPassword(password), maxViews: file.maxViews }, Date.now());
-    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+    const next = { passwordHash: await hashPassword(password), maxViews: file.maxViews };
+    return (await applyFileProtection(env, file, next, Date.now())) === "busy" ? busy() : backToFile();
   }
   if (tail === "/make-public") {
-    await applyFileProtection(env, file, { passwordHash: null, maxViews: null }, Date.now());
-    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+    return (await applyFileProtection(env, file, { passwordHash: null, maxViews: null }, Date.now())) === "busy" ? busy() : backToFile();
   }
   if (tail === "/protection") {
     const next = await nextProtection(form, { password: file.passwordHash, maxViews: file.maxViews });
     if (typeof next === "string") {
       return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(next)), 400);
     }
-    await applyFileProtection(env, file, next, Date.now());
-    return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
+    return (await applyFileProtection(env, file, next, Date.now())) === "busy" ? busy() : backToFile();
   }
   return notFound(env);
 }
@@ -142,7 +142,7 @@ async function protectUploaded(file: FileRow, form: FormData, env: Env): Promise
     passwordHash: password ? await hashPassword(password) : file.passwordHash,
     maxViews: limit ?? file.maxViews,
   };
-  await applyFileProtection(env, file, next, Date.now());
+  if ((await applyFileProtection(env, file, next, Date.now())) === "busy") return json({ error: FILE_BUSY_MESSAGE }, 409);
   return json({ access: accessLabel({ ...next, views: file.views }) });
 }
 

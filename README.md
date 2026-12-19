@@ -22,7 +22,7 @@ One Worker answers up to three roles. They can share one host or live on separat
 
 Files with a password or a view limit live in a second, private bucket and are only ever streamed by the Worker, with
 no caching. Public view pages are cached at the edge, and deleting or protecting a file purges them. An hourly job removes
-expired files and unfinished uploads, and retries purges that failed. Every response carries `noindex`.
+expired files and unfinished uploads, settles protection moves that stopped half-way, and retries purges that failed. Every response carries `noindex`.
 
 TypeScript, D1, two R2 buckets, static assets and a Cron Trigger. The look comes from `@marpisco/design`.
 
