@@ -1,7 +1,7 @@
 import { hasCsrfHeader, requireCsrf } from "../auth/csrf";
 import { currentSession } from "../auth/session";
 import { MAX_DESTINATION_LENGTH, TOKEN_PREFIX } from "../config";
-import { findOwnedReady, listFiles } from "../db/files";
+import { findOwnedReady, listFiles, type FileRow } from "../db/files";
 import { createLink, deleteLink, listLinks, setLinkProtection } from "../db/links";
 import type { SessionRow } from "../db/sessions";
 import { createToken, listTokens, revokeToken } from "../db/tokens";
@@ -14,7 +14,7 @@ import { randomCode, isValidName } from "../lib/names";
 import { streamObject } from "../lib/stream";
 import { errorPage } from "../views/errors";
 import {
-  dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinkDetail, renderLinks, renderTokens,
+  accessLabel, dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinkDetail, renderLinks, renderTokens,
 } from "../views/dashboard";
 import { buildSxcu } from "../views/sxcu";
 import { validateDestination } from "./shorten";
@@ -37,6 +37,21 @@ const back = (to: string) => redirect(to, 303, { "cache-control": NO_STORE });
 
 type Current = { password: string | null; maxViews: number | null };
 
+const LIMIT_PROBLEM = "the view limit must be a whole number of 1 or more";
+
+/** Empty means no limit (null); undefined means the value is not a whole number from 1 to MAX_VIEW_LIMIT. */
+function parseViewLimit(raw: string | File | null): number | null | undefined {
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  const text = raw.trim();
+  const n = Number(text);
+  return /^\d+$/.test(text) && n >= 1 && n <= MAX_VIEW_LIMIT ? n : undefined;
+}
+
+/** A new, non-empty password against its confirmation. */
+const newPasswordProblem = (password: string, confirm: string | File | null): string | null =>
+  password.length > MAX_PASSWORD_LENGTH ? "that password is too long"
+  : password !== confirm ? "the two passwords do not match" : null;
+
 /** Turns the protection form into the new state. A string result is a message for a 400. */
 async function nextProtection(form: FormData, current: Current): Promise<Protection | string> {
   const action = form.get("action");
@@ -50,12 +65,9 @@ async function nextProtection(form: FormData, current: Current): Promise<Protect
       if (password.length > MAX_PASSWORD_LENGTH) return "that password is too long";
       passwordHash = await hashPassword(password);
     }
-    const limit = form.get("max_views");
-    if (typeof limit === "string" && limit.trim() !== "") {
-      const n = Number(limit.trim());
-      if (!/^\d+$/.test(limit.trim()) || n < 1 || n > MAX_VIEW_LIMIT) return "the view limit must be a whole number of 1 or more";
-      maxViews = n;
-    }
+    const limit = parseViewLimit(form.get("max_views"));
+    if (limit === undefined) return LIMIT_PROBLEM;
+    if (limit !== null) maxViews = limit;
   } else return "unknown action";
   return { passwordHash, maxViews };
 }
@@ -79,7 +91,9 @@ async function fileRoutes(
   if (!isPost) return notFound(env);
 
   const form = await requireCsrf(request, session, env);
+  if (!form && tail === "/protect") return json({ error: "refused" }, 403);
   if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
+  if (tail === "/protect") return protectUploaded(file, form, env);
   if (tail === "/delete") {
     await deleteFile(env, file.name, Date.now());
     return back("/dashboard");
@@ -88,8 +102,7 @@ async function fileRoutes(
     const password = form.get("password");
     const confirm = form.get("password_confirm");
     const problem = typeof password !== "string" || password === "" ? "enter a password to make the file private"
-      : password.length > MAX_PASSWORD_LENGTH ? "that password is too long"
-      : password !== confirm ? "the two passwords do not match" : null;
+      : newPasswordProblem(password, confirm);
     if (problem || typeof password !== "string") {
       return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(problem ?? "enter a password")), 400);
     }
@@ -109,6 +122,26 @@ async function fileRoutes(
     return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
   }
   return notFound(env);
+}
+
+/**
+ * The upload page's second step: sets a password (with confirmation) and/or a view limit, answering JSON. Never makes
+ * the file public: with neither it refuses, so a protected upload stays private when this fails.
+ */
+async function protectUploaded(file: FileRow, form: FormData, env: Env): Promise<Response> {
+  const raw = form.get("password");
+  const password = typeof raw === "string" ? raw : "";
+  const limit = parseViewLimit(form.get("max_views"));
+  const error = (password ? newPasswordProblem(password, form.get("password_confirm")) : null)
+    ?? (limit === undefined ? LIMIT_PROBLEM : null)
+    ?? (!password && limit === null ? "enter a password or a view limit" : null);
+  if (error) return json({ error }, 400);
+  const next = {
+    passwordHash: password ? await hashPassword(password) : file.passwordHash,
+    maxViews: limit ?? file.maxViews,
+  };
+  await applyFileProtection(env, file, next, Date.now());
+  return json({ access: accessLabel({ ...next, views: file.views }) });
 }
 
 async function linksPage(session: SessionRow, env: Env, notes = "", status = 200): Promise<Response> {
@@ -202,14 +235,16 @@ async function dashboardUpload(request: Request, session: SessionRow, env: Env):
 
 export async function handleDashboard(path: string, request: Request, env: Env): Promise<Response> {
   const session = await currentSession(request, env, Date.now());
-  // the upload is called by script: an answer it can read, not a redirect to the sign-in page
-  if (!session && path === "/dashboard/upload") return json({ error: "signed_out" }, 401);
+  // the upload page's requests come from script: an answer it can read, not a redirect to the sign-in page
+  if (!session && (path === "/dashboard/upload" || /^\/dashboard\/files\/[^/]+\/protect$/.test(path))) {
+    return json({ error: "signed_out" }, 401);
+  }
   if (!session) return redirect("/auth/login", 302, { "cache-control": NO_STORE });
 
   if (path === "/dashboard/upload") return request.method === "POST" ? dashboardUpload(request, session, env) : notFound(env);
 
   if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
-  const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/make-private|\/make-public)?$/.exec(path);
+  const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/protect|\/make-private|\/make-public)?$/.exec(path);
   if (files) {
     const name = decodeName(files[1]!);
     return name === null ? notFound(env) : fileRoutes(name, files[2] ?? "", request, session, env);

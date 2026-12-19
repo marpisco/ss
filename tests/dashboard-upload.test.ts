@@ -177,3 +177,114 @@ describe("protected upload", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
   });
 });
+
+/** The page's second request: a form POST with the protection, so the password stays in the body. */
+function protect(name: string, fields: Record<string, string>, o: { csrf?: string; cookie?: string | null } = {}): Promise<Response> {
+  const body = new URLSearchParams({ csrf: o.csrf ?? session.csrf, ...fields });
+  const headers: Record<string, string> = { origin: APP };
+  if (o.cookie !== null) headers.cookie = o.cookie ?? session.cookie;
+  return call(`${APP}/dashboard/files/${encodeURIComponent(name)}/protect`, { method: "POST", body, headers, redirect: "manual" });
+}
+async function sealedUpload(body: Uint8Array | string = png): Promise<string> {
+  const res = await upload(body, { headers: { "x-protected": "1" } });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { name: string }).name;
+}
+const cookieOf = (res: Response) => res.headers.get("set-cookie")!.split(";")[0]!;
+
+describe("protection after a protected upload", () => {
+  it("a password makes the file reachable through the existing unlock flow, and only with that password", async () => {
+    const name = await sealedUpload("SECRET BYTES");
+    const res = await protect(name, { password: "hunter2", password_confirm: "hunter2", max_views: "" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ access: "password" });
+    const row = (await fileRow(name))!;
+    expect(row).toMatchObject({ private: 1, max_views: null });
+    expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
+    expect(await keys(env.FILES)).toHaveLength(0);
+
+    const locked = await call(`${SHARE}/view/${name}`);
+    expect(locked.status).toBe(200);
+    expect(await locked.text()).toContain("is protected by a password");
+    const wrong = await call(`${SHARE}/view/${name}`, { method: "POST", body: new URLSearchParams({ password: "nope" }), redirect: "manual" });
+    expect(wrong.status).toBe(401);
+    const right = await call(`${SHARE}/view/${name}`, { method: "POST", body: new URLSearchParams({ password: "hunter2" }), redirect: "manual" });
+    expect(right.status).toBe(303);
+    const page = await call(`${SHARE}/view/${name}`, { headers: { cookie: cookieOf(right) } });
+    expect(page.status).toBe(200);
+    const file = await call(`${SHARE}/view/${name}/file`, { headers: { cookie: cookieOf(page) } });
+    expect(await file.text()).toBe("SECRET BYTES");
+  });
+
+  it("a view limit alone works: the file opens that many times, then answers 404", async () => {
+    const name = await sealedUpload();
+    const res = await protect(name, { password: "", password_confirm: "", max_views: "2" });
+    expect(await res.json()).toEqual({ access: "limit 0/2" });
+    expect(await fileRow(name)).toMatchObject({ private: 1, password_hash: null, max_views: 2 });
+    expect((await call(`${SHARE}/view/${name}`)).status).toBe(200);
+    expect((await call(`${SHARE}/view/${name}`)).status).toBe(200);
+    expect((await call(`${SHARE}/view/${name}`)).status).toBe(404);
+  });
+
+  it("a password and a limit together", async () => {
+    const name = await sealedUpload();
+    const res = await protect(name, { password: "pw", password_confirm: "pw", max_views: "5" });
+    expect(await res.json()).toEqual({ access: "password + limit 0/5" });
+    expect(await fileRow(name)).toMatchObject({ private: 1, max_views: 5 });
+  });
+
+  it.each([
+    ["mismatched passwords", { password: "abc", password_confirm: "abd", max_views: "" }, "the two passwords do not match"],
+    ["a password over 1024 characters", { password: "x".repeat(1025), password_confirm: "x".repeat(1025), max_views: "" }, "that password is too long"],
+    ["a limit of 0", { password: "", password_confirm: "", max_views: "0" }, "the view limit must be a whole number of 1 or more"],
+    ["a fractional limit", { password: "", password_confirm: "", max_views: "2.5" }, "the view limit must be a whole number of 1 or more"],
+    ["nothing at all", { password: "", password_confirm: "", max_views: "" }, "enter a password or a view limit"],
+  ])("refuses %s and the file stays private and unreachable", async (_label, fields, error) => {
+    const name = await sealedUpload();
+    const res = await protect(name, fields);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(await fileRow(name)).toMatchObject({ private: 1, password_hash: null, max_views: null });
+    expect(await keys(env.FILES)).toHaveLength(0);
+    expect((await call(`${SHARE}/view/${name}`)).status).toBe(404);
+  });
+
+  it("needs the CSRF token and a session, and answers JSON a script can read", async () => {
+    const name = await sealedUpload();
+    const bad = await protect(name, { password: "pw", password_confirm: "pw" }, { csrf: "wrong" });
+    expect(bad.status).toBe(403);
+    expect(await bad.json()).toEqual({ error: "refused" });
+    const out = await protect(name, { password: "pw", password_confirm: "pw" }, { cookie: null });
+    expect(out.status).toBe(401);
+    expect(await out.json()).toEqual({ error: "signed_out" });
+    expect(await fileRow(name)).toMatchObject({ password_hash: null });
+  });
+
+  it("another owner's file is a 404", async () => {
+    const name = await sealedUpload();
+    const other = await signIn("usr_OTHER");
+    const res = await call(`${APP}/dashboard/files/${name}/protect`, {
+      method: "POST", headers: { cookie: other.cookie, origin: APP },
+      body: new URLSearchParams({ csrf: other.csrf, password: "pw", password_confirm: "pw" }),
+    });
+    expect(res.status).toBe(404);
+    expect(await fileRow(name)).toMatchObject({ password_hash: null });
+  });
+
+  it("the password never shows up in a log line, a header or a URL of the flow", async () => {
+    const lines: string[] = [];
+    for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); });
+    }
+    const secret = "correct-horse-battery-staple";
+    const res = await upload(png, { headers: { "x-protected": "1" } });
+    const { name, url } = (await res.json()) as { name: string; url: string };
+    const prot = await protect(name, { password: secret, password_confirm: secret, max_views: "" });
+    expect(prot.status).toBe(200);
+    for (const r of [res, prot]) for (const [, v] of r.headers) expect(v).not.toContain(secret);
+    expect(url).not.toContain(secret);
+    expect(JSON.stringify(await prot.clone().json())).not.toContain(secret);
+    expect(lines.join("\n")).not.toContain(secret);
+  });
+});
