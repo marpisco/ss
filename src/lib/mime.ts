@@ -2,7 +2,7 @@ const TEXT = "text/plain; charset=utf-8";
 
 const BY_EXTENSION: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
-  // svg stays an image so it previews; files.nvld.dev adds CSP sandbox + nosniff, private streams already do.
+  // svg stays an image so it previews; nvld.dev adds CSP sandbox + nosniff, private streams already do.
   avif: "image/avif", svg: "image/svg+xml", svgz: "image/svg+xml", bmp: "image/bmp", ico: "image/x-icon",
   mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mkv: "video/x-matroska",
   mp3: "audio/mpeg", ogg: "audio/ogg", opus: "audio/ogg", wav: "audio/wav", flac: "audio/flac", m4a: "audio/mp4",

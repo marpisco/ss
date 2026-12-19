@@ -52,7 +52,7 @@ function rowActions(session: SessionRow, openHref: string, editHref: string, del
 }
 
 export function renderFiles(
-  session: SessionRow, rows: FileRow[], total: number, q: string, page: number,
+  session: SessionRow, env: Env, rows: FileRow[], total: number, q: string, page: number,
 ): string {
   const search = `<form method="get" action="/dashboard"><div class="d-row">${field({ label: "search", name: "q", value: q })}${button({
     label: "search", type: "submit", variant: "ghost",
@@ -65,7 +65,7 @@ export function renderFiles(
       String(f.views),
       escapeHtml(accessLabel(f)),
       date(f.createdAt),
-      rowActions(session, f.private ? `${base}/content` : `/view/${encodeURIComponent(f.name)}`, base, `${base}/delete`),
+      rowActions(session, f.private ? `${base}/content` : `${env.SHARE_BASE_URL}/view/${encodeURIComponent(f.name)}`, base, `${base}/delete`),
     ];
   });
   const pages = Math.ceil(total / PAGE_SIZE);
@@ -83,7 +83,7 @@ export function renderFiles(
   })}</div>${pager}`;
 }
 
-export function renderFileDetail(session: SessionRow, f: FileRow, notes = ""): string {
+export function renderFileDetail(session: SessionRow, env: Env, f: FileRow, notes = ""): string {
   const base = `/dashboard/files/${encodeURIComponent(f.name)}`;
   const form = postForm(
     session, `${base}/protection`,
@@ -105,7 +105,7 @@ export function renderFileDetail(session: SessionRow, f: FileRow, notes = ""): s
       )}`;
   return `${notes}<h1>${escapeHtml(f.originalName)}</h1>
 <p class="ss-meta"><span>${escapeHtml(f.name)}</span><span>${escapeHtml(f.type)}</span><span>${formatSize(f.size)}</span><span>${f.views} views</span><span>${escapeHtml(accessLabel(f))}</span></p>
-<div class="ss-actions">${linkButton({ label: "open", href: f.private ? `${base}/content` : `/view/${encodeURIComponent(f.name)}` })}${linkButton({ label: "back", href: "/dashboard", variant: "ghost" })}</div>
+<div class="ss-actions">${linkButton({ label: "open", href: f.private ? `${base}/content` : `${env.SHARE_BASE_URL}/view/${encodeURIComponent(f.name)}` })}${linkButton({ label: "back", href: "/dashboard", variant: "ghost" })}</div>
 <h2>${f.private ? "make public" : "make private"}</h2>${makeForm}<h2>protection</h2>${form}`;
 }
 
@@ -118,7 +118,7 @@ export function renderLinks(session: SessionRow, links: LinkRow[], env: Env, not
       `<span class="ss-orig ss-wide-cell" title="${escapeHtml(l.destination)}">${escapeHtml(l.destination)}</span>`,
       String(l.views),
       escapeHtml(accessLabel(l)),
-      rowActions(session, `/go/${key}`, base, `${base}/delete`),
+      rowActions(session, `${env.SHARE_BASE_URL}/go/${key}`, base, `${base}/delete`),
     ];
   });
   const create = postForm(
@@ -129,10 +129,10 @@ export function renderLinks(session: SessionRow, links: LinkRow[], env: Env, not
   );
   return `${notes}${create}<div class="ss-scroll">${table({
     columns: ["link", "destination", "views", "access", ""], rows, empty: "no links yet",
-  })}</div><p class="ss-meta">short links live at ${escapeHtml(env.PUBLIC_BASE_URL)}/go/&lt;code&gt;</p>`;
+  })}</div><p class="ss-meta">short links live at ${escapeHtml(env.SHARE_BASE_URL)}/go/&lt;code&gt;</p>`;
 }
 
-export function renderLinkDetail(session: SessionRow, l: LinkRow, notes = ""): string {
+export function renderLinkDetail(session: SessionRow, env: Env, l: LinkRow, notes = ""): string {
   const base = `/dashboard/links/${l.id}`;
   const form = postForm(
     session, `${base}/protection`,
@@ -144,7 +144,7 @@ export function renderLinkDetail(session: SessionRow, l: LinkRow, notes = ""): s
   );
   return `${notes}<h1>${escapeHtml(l.vanity ?? l.code)}</h1>
 <p class="ss-meta"><span>${escapeHtml(l.destination)}</span><span>${l.views} views</span><span>${escapeHtml(accessLabel(l))}</span></p>
-<div class="ss-actions">${linkButton({ label: "open", href: `/go/${encodeURIComponent(l.vanity ?? l.code)}` })}${linkButton({ label: "back", href: "/dashboard/links", variant: "ghost" })}</div>
+<div class="ss-actions">${linkButton({ label: "open", href: `${env.SHARE_BASE_URL}/go/${encodeURIComponent(l.vanity ?? l.code)}` })}${linkButton({ label: "back", href: "/dashboard/links", variant: "ghost" })}</div>
 <h2>protection</h2>${form}`;
 }
 

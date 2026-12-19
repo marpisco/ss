@@ -2,9 +2,12 @@
 
 A private, ShareX-compatible screenshot host on Cloudflare Workers. It replaces Zipline.
 
-- `ss.nvld.dev`: view pages, redirects, uploads, dashboard (sign-in through `auth`, group `ss`).
-- `cdn.marcopisco.com`: the same Worker, share paths only (`/u /view /raw /r /go /api/upload`).
-- `files.nvld.dev`: the public R2 bucket `ss-files`, served by Cloudflare with no Worker.
+- `ss.nvld.dev`: dashboard, uploads (`/api/upload`, `/api/user/urls`), sign-in through `auth` (group `ss`). Old share paths
+  (`/u /view /go`) answer 301 to `nvld.dev`; `/raw` and `/r` 301 to the file itself.
+- `nvld.dev/u/*`, `nvld.dev/view/*`, `nvld.dev/go/*`: the share links, served by the same Worker (zone routes). Nothing else on
+  `nvld.dev` reaches the Worker.
+- `nvld.dev/<name>`: the public R2 bucket `ss-files` (its custom domain), served by Cloudflare with no Worker. `/` redirects to
+  marcopisco.com by a zone rule.
 - Files with a password or a view limit live in `ss-private` and are only streamed by the Worker.
 
 TypeScript, D1, two R2 buckets, static assets, an hourly Cron Trigger. Look from `@marpisco/design`.
@@ -18,6 +21,7 @@ bun run dev
 ```
 
 `bun run dev/dev-server.ts` starts a fake OIDC issuer for the sign-in flow; `bun dev/seed.ts` seeds local D1 and R2.
+Locally, set `PUBLIC_BASE_URL` and `SHARE_BASE_URL` to the same `http://localhost:<port>` in `.dev.vars`: with one host, nothing redirects.
 Windows reserves some ports (8787, 8799): pass `--port` to `wrangler dev`.
 
 ## Tests
@@ -29,7 +33,7 @@ bun run test          # vitest in workerd with real D1 and R2 semantics
 
 ## Configuration
 
-Vars (in `wrangler.jsonc`, not secret): `PUBLIC_BASE_URL`, `FILES_BASE_URL`, `CDN_HOST`, `OIDC_ISSUER`,
+Vars (in `wrangler.jsonc`, not secret): `PUBLIC_BASE_URL`, `FILES_BASE_URL`, `SHARE_BASE_URL`, `OIDC_ISSUER`,
 `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI`, `PURGE_ZONES` (`host-suffix=zoneId,...`).
 Secrets (Worker secrets, `.dev.vars` locally): `OIDC_CLIENT_SECRET`, `PURGE_TOKEN` (Cache Purge on both zones),
 `UNLOCK_SECRET` (signs the password-unlock and view-grant cookies; at least 32 random bytes; rotating it signs

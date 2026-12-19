@@ -89,7 +89,7 @@ describe("files", () => {
     expect(ok.headers.get("location")).toBe("/dashboard");
     expect(await fileRow("A.png")).toBeNull();
     expect(await env.FILES.head("A.png")).toBeNull();
-    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://files.nvld.dev/A.png");
+    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://nvld.dev/A.png");
   });
 
   it("another owner's file cannot be opened, deleted or protected", async () => {
@@ -132,7 +132,7 @@ describe("protection from the dashboard", () => {
     expect(row.private).toBe(1);
     expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
     expect(await verifyPassword("hunter2", String(row.password_hash))).toBe(true);
-    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://files.nvld.dev/A.png");
+    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://nvld.dev/A.png");
     expect((await call(`${SS}/raw/A.png`, { redirect: "manual" })).status).toBe(404);
   });
 
@@ -199,7 +199,7 @@ describe("make private and make public", () => {
     expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
     expect(await verifyPassword("hunter2", String(row.password_hash))).toBe(true);
     expect(purgeCalls.flatMap((c) => c.body.files ?? []).sort()).toEqual([
-      "https://cdn.marcopisco.com/view/A.png", "https://files.nvld.dev/A.png", "https://ss.nvld.dev/view/A.png",
+      "https://nvld.dev/A.png", "https://nvld.dev/view/A.png",
     ]);
   });
 
@@ -215,9 +215,9 @@ describe("make private and make public", () => {
     await seedFile({ name: "A.png", passwordHash: ZIPLINE_HASH, body: "BYTES" });
     expect((await post("/dashboard/files/A.png/make-public")).status).toBe(303);
     expect(purgeCalls.flatMap((c) => c.body.files ?? []).sort()).toEqual([
-      "https://cdn.marcopisco.com/view/A.png", "https://files.nvld.dev/A.png", "https://ss.nvld.dev/view/A.png",
+      "https://nvld.dev/A.png", "https://nvld.dev/view/A.png",
     ]);
-    expect(purgeCalls.flatMap((c) => c.body.prefixes ?? [])).toEqual(["files.nvld.dev/A.png"]);
+    expect(purgeCalls.flatMap((c) => c.body.prefixes ?? [])).toEqual(["nvld.dev/A.png"]);
   });
 
   it("both need CSRF and the owner", async () => {
@@ -246,7 +246,7 @@ describe("rows", () => {
   it("each file row has open, edit and delete in that order, as buttons", async () => {
     await seedFile({ name: "A.png" });
     const html = await (await get("/dashboard")).text();
-    const open = html.indexOf('class="d-btn d-btn--ghost" href="/view/A.png"');
+    const open = html.indexOf('class="d-btn d-btn--ghost" href="https://nvld.dev/view/A.png"');
     const edit = html.indexOf('href="/dashboard/files/A.png">edit');
     const del = html.indexOf(">delete</button>");
     expect(open).toBeGreaterThan(-1);
@@ -262,7 +262,7 @@ describe("rows", () => {
 describe("links", () => {
   it("creates a link with a vanity; rejects javascript: and a colliding vanity", async () => {
     expect((await post("/dashboard/links", { destination: "https://example.com/x", vanity: "docs" })).status).toBe(303);
-    expect((await call(`${SS}/go/docs`, { redirect: "manual" })).headers.get("location")).toBe("https://example.com/x");
+    expect((await call(`https://nvld.dev/go/docs`, { redirect: "manual" })).headers.get("location")).toBe("https://example.com/x");
     expect((await post("/dashboard/links", { destination: "javascript:alert(1)" })).status).toBe(400);
     expect((await post("/dashboard/links", { destination: "https://example.com/y", vanity: "docs" })).status).toBe(409);
     expect((await post("/dashboard/links", { destination: "https://example.com/y", vanity: "bad vanity!" })).status).toBe(400);
@@ -285,7 +285,7 @@ describe("links", () => {
     await seedLink({ code: "abc123", vanity: "docs" });
     const id = (await env.DB.prepare("SELECT id FROM links").first<{ id: number }>())!.id;
     const list = await (await get("/dashboard/links")).text();
-    expect(list).toContain(`href="/go/docs">open`);
+    expect(list).toContain(`href="https://nvld.dev/go/docs">open`);
     expect(list).toContain(`href="/dashboard/links/${id}">edit`);
     const detail = await get(`/dashboard/links/${id}`);
     expect(detail.status).toBe(200);

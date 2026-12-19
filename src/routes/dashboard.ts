@@ -63,7 +63,7 @@ async function filesHome(url: URL, session: SessionRow, env: Env): Promise<Respo
   const q = url.searchParams.get("q") ?? "";
   const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
   const { rows, total } = await listFiles(env.DB, session.ownerId, { q: q || undefined, page });
-  return dashboardPage(env, session, "files", "files", renderFiles(session, rows, total, q, page));
+  return dashboardPage(env, session, "files", "files", renderFiles(session, env, rows, total, q, page));
 }
 
 async function fileRoutes(
@@ -73,7 +73,7 @@ async function fileRoutes(
   if (!file) return notFound(env);
   const isPost = request.method === "POST";
 
-  if (!isPost && tail === "") return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file));
+  if (!isPost && tail === "") return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file));
   if (!isPost && tail === "/content") return streamObject(file.private ? env.PRIVATE : env.FILES, file.name, request);
   if (!isPost) return notFound(env);
 
@@ -90,7 +90,7 @@ async function fileRoutes(
       : password.length > MAX_PASSWORD_LENGTH ? "that password is too long"
       : password !== confirm ? "the two passwords do not match" : null;
     if (problem || typeof password !== "string") {
-      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file, errorNotice(problem ?? "enter a password")), 400);
+      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(problem ?? "enter a password")), 400);
     }
     await applyFileProtection(env, file, { passwordHash: await hashPassword(password), maxViews: file.maxViews }, Date.now());
     return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
@@ -102,7 +102,7 @@ async function fileRoutes(
   if (tail === "/protection") {
     const next = await nextProtection(form, { password: file.passwordHash, maxViews: file.maxViews });
     if (typeof next === "string") {
-      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, file, errorNotice(next)), 400);
+      return dashboardPage(env, session, "files", file.name, renderFileDetail(session, env, file, errorNotice(next)), 400);
     }
     await applyFileProtection(env, file, next, Date.now());
     return back(`/dashboard/files/${encodeURIComponent(file.name)}`);
@@ -121,7 +121,7 @@ async function linkRoutes(
   if (request.method !== "POST") {
     if (tail === "") return linksPage(session, env);
     const link = detail ? (await listLinks(env.DB, session.ownerId)).find((l) => l.id === Number(detail[1])) : undefined;
-    return link ? dashboardPage(env, session, "links", String(link.vanity ?? link.code), renderLinkDetail(session, link)) : notFound(env);
+    return link ? dashboardPage(env, session, "links", String(link.vanity ?? link.code), renderLinkDetail(session, env, link)) : notFound(env);
   }
   const form = await requireCsrf(request, session, env);
   if (!form) return errorPage(env, 403, "refused", "The request was not accepted. Go back and try again.");
@@ -153,7 +153,7 @@ async function linkRoutes(
   }
   const next = await nextProtection(form, { password: link.passwordHash, maxViews: link.maxViews });
   if (typeof next === "string") {
-    return dashboardPage(env, session, "links", link.vanity ?? link.code, renderLinkDetail(session, link, errorNotice(next)), 400);
+    return dashboardPage(env, session, "links", link.vanity ?? link.code, renderLinkDetail(session, env, link, errorNotice(next)), 400);
   }
   await setLinkProtection(env.DB, id, session.ownerId, next);
   return back(`/dashboard/links/${id}`);

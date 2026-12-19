@@ -27,13 +27,13 @@ function zoneFor(env: Env, host: string): string | null {
   return null;
 }
 
-/** Every URL a public file can be cached under: the bytes and both view pages. */
+/** Every URL a public file can be cached under: the bytes and the view page. */
 export function publicFileUrls(env: Env, name: string): string[] {
   const n = encodeURIComponent(name);
-  return [`${env.FILES_BASE_URL}/${n}`, `${env.PUBLIC_BASE_URL}/view/${n}`, `https://${env.CDN_HOST}/view/${n}`];
+  return [`${env.FILES_BASE_URL}/${n}`, `${env.SHARE_BASE_URL}/view/${n}`];
 }
 
-/** The bytes on files.nvld.dev by prefix: purge by URL misses `?query` variants of the same object. */
+/** The bytes on nvld.dev by prefix: purge by URL misses `?query` variants of the same object. */
 export const publicFilePrefix = (env: Env, name: string): string =>
   `${env.FILES_BASE_URL.replace(/^https?:\/\//, "")}/${encodeURIComponent(name)}`;
 
@@ -82,7 +82,7 @@ export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof f
 
 /**
  * Drops the view pages from this data centre's Cache API, purges every cached URL of a public file
- * (plus the files.nvld.dev prefix), and queues them for the hourly job when the purge fails
+ * (plus the nvld.dev prefix), and queues them for the hourly job when the purge fails
  * (the caller's work still succeeds).
  */
 export async function purgeFileCaches(env: Env, name: string, now: number, fetchImpl: typeof fetch = fetch): Promise<void> {

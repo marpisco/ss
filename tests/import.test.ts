@@ -171,12 +171,12 @@ describe("toSql", () => {
 
   it("imported rows work through the real routes", async () => {
     await exec(toSql(plan()));
-    expect((await call("https://ss.nvld.dev/u/Pub1.png", { redirect: "manual" })).status).toBe(302);
+    expect((await call("https://nvld.dev/u/Pub1.png", { redirect: "manual" })).status).toBe(302);
     expect((await call("https://ss.nvld.dev/raw/Pw4.png", { redirect: "manual" })).status).toBe(404);
-    const form = await call("https://ss.nvld.dev/view/Pw4.png");
+    const form = await call("https://nvld.dev/view/Pw4.png");
     expect(await form.text()).toContain('type="password"');
-    expect((await call("https://ss.nvld.dev/u/Exp6.png", { redirect: "manual" })).status).toBe(404);
-    const go = await call("https://ss.nvld.dev/go/docs", { redirect: "manual" });
+    expect((await call("https://nvld.dev/u/Exp6.png", { redirect: "manual" })).status).toBe(404);
+    const go = await call("https://nvld.dev/go/docs", { redirect: "manual" });
     expect(go.status).toBe(302);
     expect(go.headers.get("location")).toContain("example.com");
     expect(go.headers.get("location")).not.toMatch(/[\r\n]/);

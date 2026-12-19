@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { makeUnlockCookie, makeViewGrant } from "../src/lib/unlock";
 import { call, fileRow, linkRow, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
 
-const SS = "https://ss.nvld.dev";
-const CDN = "https://cdn.marcopisco.com";
+// share links live on nvld.dev; the app host only redirects them (see tests/share-host.test.ts)
+const SS = "https://nvld.dev";
+const APP = "https://ss.nvld.dev";
 const cookieOf = (res: Response) => res.headers.get("set-cookie")!.split(";")[0]!;
 const unlockWith = (name: string, password = ZIPLINE_PASSWORD) =>
   call(`${SS}/view/${name}`, { method: "POST", body: new URLSearchParams({ password }), redirect: "manual" });
@@ -32,12 +33,12 @@ describe("/u, /raw, /r", () => {
     }
   });
 
-  it("/raw and /r 301 to files.nvld.dev with a day of caching, HEAD too", async () => {
+  it("/raw and /r 301 to nvld.dev with a day of caching, HEAD too", async () => {
     await seedFile({ name: "Pub1.png" });
     for (const [p, m] of [["/raw/Pub1.png", "GET"], ["/r/Pub1.png", "GET"], ["/raw/Pub1.png", "HEAD"]] as const) {
-      const res = await call(`${SS}${p}`, { method: m, redirect: "manual" });
+      const res = await call(`${APP}${p}`, { method: m, redirect: "manual" });
       expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe("https://files.nvld.dev/Pub1.png");
+      expect(res.headers.get("location")).toBe("https://nvld.dev/Pub1.png");
       expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
     }
   });
@@ -127,14 +128,14 @@ describe("/view page", () => {
     expect((await fileRow("Pub1.png"))?.views).toBe(2);
   });
 
-  it("image: <img> on files.nvld.dev and OpenGraph/Twitter tags", async () => {
+  it("image: <img> on nvld.dev and OpenGraph/Twitter tags", async () => {
     await seedFile({ name: "Pub1.png" });
     const res = await call(`${SS}/view/Pub1.png`);
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('<img src="https://files.nvld.dev/Pub1.png"');
-    expect(html).toContain('<meta property="og:image" content="https://files.nvld.dev/Pub1.png">');
-    expect(html).toContain('<meta property="og:url" content="https://ss.nvld.dev/view/Pub1.png">');
+    expect(html).toContain('<img src="https://nvld.dev/Pub1.png"');
+    expect(html).toContain('<meta property="og:image" content="https://nvld.dev/Pub1.png">');
+    expect(html).toContain('<meta property="og:url" content="https://nvld.dev/view/Pub1.png">');
     expect(html).toContain('<meta property="twitter:card" content="summary_large_image">');
     expect(html).toContain('<link rel="stylesheet" href="/_design/');
   });
@@ -206,14 +207,8 @@ describe("/view page", () => {
     expect((await fileRow("Pub1.png"))?.views).toBe(0);
   });
 
-  it("cdn host serves share paths and 404s the dashboard", async () => {
-    await seedFile({ name: "Pub1.png" });
-    expect((await call(`${CDN}/view/Pub1.png`)).status).toBe(200);
-    expect((await call(`${CDN}/dashboard`, { redirect: "manual" })).status).toBe(404);
-  });
-
   it("a never-imported old name is a clean 404", async () => {
-    expect((await call(`${CDN}/u/Old999.png`, { redirect: "manual" })).status).toBe(404);
+    expect((await call(`${SS}/u/Old999.png`, { redirect: "manual" })).status).toBe(404);
   });
 });
 

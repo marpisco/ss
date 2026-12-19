@@ -11,7 +11,7 @@ export async function resetDb(): Promise<void> {
 
 async function resetCache(): Promise<void> {
   const cache = caches.default;
-  for (const host of ["ss.nvld.dev", "cdn.marcopisco.com"]) {
+  for (const host of ["nvld.dev", "ss.nvld.dev"]) {
     for (const n of ["Pub1.png", "Txt1.txt", "Vid1.webm", "Aud1.mp3", "Big1.zip", "A.png"]) {
       await cache.delete(new Request(`https://${host}/view/${n}`));
     }

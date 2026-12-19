@@ -4,7 +4,7 @@ import { deleteRow, markReady, reservePending } from "../db/files";
 import { touchToken } from "../db/tokens";
 import { json } from "../lib/http";
 import { contentDisposition, contentTypeForExtension } from "../lib/mime";
-import { decodeFilenameHeader, extensionFor, randomName, sanitizeOriginalName } from "../lib/names";
+import { decodeFilenameHeader, extensionFor, isReservedName, randomName, sanitizeOriginalName } from "../lib/names";
 
 type Reservation = { ext: string; ownerId: string; originalName: string; type: string; now: number };
 
@@ -14,6 +14,7 @@ export async function reserveUniqueName(
 ): Promise<string | null> {
   for (let i = 0; i < NAME_RETRIES; i++) {
     const name = generate(r.ext);
+    if (isReservedName(name)) continue;
     if (await reservePending(db, { name, ownerId: r.ownerId, originalName: r.originalName, type: r.type, now: r.now })) return name;
   }
   return null;
@@ -78,5 +79,5 @@ export async function handleUpload(request: Request, env: Env, ctx: ExecutionCon
     return json({ error: "upload_failed" }, 500);
   }
   ctx.waitUntil(touchToken(env.DB, auth.id, now));
-  return json({ files: [{ id: name, name, type, url: `${env.PUBLIC_BASE_URL}/u/${name}` }] });
+  return json({ files: [{ id: name, name, type, url: `${env.SHARE_BASE_URL}/u/${name}` }] });
 }

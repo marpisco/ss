@@ -53,7 +53,7 @@ describe("upload", () => {
     expect(f.name).toMatch(/^[A-Za-z0-9]{6}\.png$/);
     expect(f.id).toBe(f.name);
     expect(f.type).toBe("image/png");
-    expect(f.url).toBe(`https://ss.nvld.dev/u/${f.name}`);
+    expect(f.url).toBe(`https://nvld.dev/u/${f.name}`);
     const obj = await env.FILES.get(f.name);
     expect(new Uint8Array(await obj!.arrayBuffer())).toEqual(png);
     expect(obj!.httpMetadata?.contentType).toBe("image/png");
@@ -204,10 +204,5 @@ describe("upload", () => {
     await upload(png, withLength(png));
     const t = await env.DB.prepare("SELECT last_used_at FROM upload_tokens WHERE id='tok1'").first<{ last_used_at: number }>();
     expect(t!.last_used_at).toBeGreaterThan(0);
-  });
-
-  it("is 404 on the cdn host? no: /api/upload works there like on ss", async () => {
-    const res = await upload(png, withLength(png), "https://cdn.marcopisco.com/api/upload");
-    expect(res.status).toBe(200);
   });
 });

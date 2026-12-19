@@ -4,11 +4,14 @@ export type ValueRoute = { kind: "u" | "view" | "raw" | "go" | "viewUnlock" | "v
 
 export type Route =
   | ValueRoute
-  | { kind: "upload" | "shorten" | "login" | "callback" | "logout" | "root" | "robots" | "notFound" }
+  | { kind: "upload" | "shorten" | "login" | "callback" | "logout" | "root" | "robots" | "notFound" | "moved" }
   | { kind: "dashboard"; path: string };
 
 const NOT_FOUND: Route = { kind: "notFound" };
-const SHARE_KINDS = new Set(["u", "view", "raw", "go", "viewUnlock", "viewFile", "goUnlock", "upload", "robots"]);
+/** The only routes the Worker answers on the share host (nvld.dev): its apex is somebody else's site. */
+const SHARE_HOST_KINDS = new Set(["u", "view", "go", "viewUnlock", "viewFile", "goUnlock"]);
+/** Share routes that moved to the share host; answered with a 301 on the app host. */
+const MOVED_KINDS = new Set(["u", "view", "go", "viewFile"]);
 
 function decodeSegments(pathname: string): string[] | null {
   if (!pathname.startsWith("/")) return null;
@@ -51,10 +54,17 @@ function matchAny(method: string, pathname: string): Route {
   }
 }
 
-/** Pure routing: host, method and path to a Route. HEAD counts as GET. */
-export function matchRoute(host: string, method: string, pathname: string, cdnHost: string): Route {
+/**
+ * Pure routing: host, method and path to a Route. HEAD counts as GET.
+ * `shareHost` serves only share links; on the app host those paths are `moved` (POSTs are not found).
+ * When both hosts are the same (local dev) nothing is restricted.
+ */
+export function matchRoute(host: string, method: string, pathname: string, shareHost: string, appHost: string): Route {
   const m = method === "HEAD" ? "GET" : method;
   const route = matchAny(m, pathname);
-  if (host === cdnHost && !SHARE_KINDS.has(route.kind)) return NOT_FOUND;
+  if (shareHost === appHost) return route;
+  if (host === shareHost) return SHARE_HOST_KINDS.has(route.kind) ? route : NOT_FOUND;
+  if (MOVED_KINDS.has(route.kind)) return { kind: "moved" };
+  if (route.kind === "viewUnlock" || route.kind === "goUnlock") return NOT_FOUND;
   return route;
 }

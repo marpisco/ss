@@ -5,6 +5,8 @@ import { handleShorten } from "./routes/shorten";
 import { handleUpload } from "./routes/upload";
 import { handleShare } from "./routes/share";
 import { handleUnlock } from "./routes/unlock";
+import { PUBLIC_FILE_CACHE_CONTROL } from "./config";
+import { redirect } from "./lib/http";
 import { matchRoute } from "./router";
 import { rootPage } from "./views/root";
 import { errorPage } from "./views/errors";
@@ -13,8 +15,10 @@ const ROBOTS = "User-agent: *\nDisallow: /\n";
 
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const r = matchRoute(url.host, request.method, url.pathname, env.CDN_HOST);
+  const r = matchRoute(url.host, request.method, url.pathname, new URL(env.SHARE_BASE_URL).host, new URL(env.PUBLIC_BASE_URL).host);
   switch (r.kind) {
+    case "moved":
+      return redirect(`${env.SHARE_BASE_URL}${url.pathname}${url.search}`, 301, { "cache-control": PUBLIC_FILE_CACHE_CONTROL });
     case "robots":
       return new Response(ROBOTS, {
         headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },

@@ -1,7 +1,7 @@
 import { PUBLIC_FILE_CACHE_CONTROL } from "../config";
 import { validateDestination } from "../lib/destination";
 import { contentDisposition, contentTypeForExtension } from "../lib/mime";
-import { extensionFor, isValidName, sanitizeOriginalName } from "../lib/names";
+import { extensionFor, isReservedName, isValidName, sanitizeOriginalName } from "../lib/names";
 
 export type ExportFile = {
   name: string; originalName: string; type: string; size: number; createdAt: string; deletesAt: string | null;
@@ -53,7 +53,7 @@ export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string
   };
   const plannedFiles: PlannedFile[] = [];
   for (const f of files) {
-    if (!isValidName(f.name)) { report.skippedInvalidName++; continue; } // thumbnails and other leftovers
+    if (!isValidName(f.name) || isReservedName(f.name)) { report.skippedInvalidName++; continue; } // thumbnails and other leftovers
     const deletesAt = f.deletesAt ? Date.parse(f.deletesAt) : null;
     if (deletesAt !== null && deletesAt <= now) { report.skippedExpired++; continue; }
     if (limitReached(f.views, f.maxViews)) { report.skippedViewLimit++; continue; }

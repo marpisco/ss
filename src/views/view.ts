@@ -9,7 +9,7 @@ const formatSize = (n: number): string =>
   n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`;
 
 /**
- * `mediaUrl` is where the bytes come from: files.nvld.dev for public files, /view/<name>/file for protected ones.
+ * `mediaUrl` is where the bytes come from: nvld.dev for public files, /view/<name>/file for protected ones.
  * OpenGraph tags are only emitted for public files.
  */
 export function renderViewPage(
@@ -33,7 +33,7 @@ export function renderViewPage(
 
   let head = "";
   if (!f.private) {
-    const pageUrl = `${env.PUBLIC_BASE_URL}/view/${encodeURIComponent(f.name)}`;
+    const pageUrl = `${env.SHARE_BASE_URL}/view/${encodeURIComponent(f.name)}`;
     const tags: [string, string][] = [
       ["og:title", f.originalName], ["og:type", kind === "video" ? "video.other" : kind === "audio" ? "music.song" : "website"],
       ["og:url", pageUrl],

@@ -20,7 +20,7 @@ export async function handleShorten(request: Request, env: Env): Promise<Respons
   if (!destination) return json({ error: "invalid_destination" }, 400);
   for (let i = 0; i < NAME_RETRIES; i++) {
     const link = await createLink(env.DB, { code: randomCode(), vanity: null, destination, ownerId: auth.ownerId, now: Date.now() });
-    if (link) return json({ url: `${env.PUBLIC_BASE_URL}/go/${link.code}` });
+    if (link) return json({ url: `${env.SHARE_BASE_URL}/go/${link.code}` });
   }
   return json({ error: "name_unavailable" }, 503);
 }

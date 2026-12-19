@@ -27,13 +27,11 @@ describe("global headers", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
-  it("serves robots.txt on both hosts", async () => {
-    for (const host of ["ss.nvld.dev", "cdn.marcopisco.com"]) {
-      const res = await get(`https://${host}/robots.txt`);
-      expect(await res.text()).toBe("User-agent: *\nDisallow: /\n");
-      expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
-      expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    }
+  it("serves robots.txt on the app host", async () => {
+    const res = await get("https://ss.nvld.dev/robots.txt");
+    expect(await res.text()).toBe("User-agent: *\nDisallow: /\n");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 });
 
@@ -45,8 +43,8 @@ describe("root page", () => {
     expect(html).toContain('href="/dashboard"');
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
-  it("is not served on the cdn host", async () => {
-    expect((await get("https://cdn.marcopisco.com/")).status).toBe(404);
+  it("is not served on the share host", async () => {
+    expect((await get("https://nvld.dev/")).status).toBe(404);
   });
 });
 

@@ -20,7 +20,7 @@ describe("shorten", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const { url } = (await res.json()) as { url: string };
-    expect(url).toMatch(/^https:\/\/ss\.nvld\.dev\/go\/[A-Za-z0-9]{6}$/);
+    expect(url).toMatch(/^https:\/\/nvld\.dev\/go\/[A-Za-z0-9]{6}$/);
     const go = await call(url, { redirect: "manual" });
     expect(go.status).toBe(302);
     expect(go.headers.get("location")).toBe("https://example.com/a?b=1");
@@ -47,10 +47,5 @@ describe("shorten", () => {
     expect(validateDestination("http://x.test/")).toBe("http://x.test/");
     expect(validateDestination(5)).toBeNull();
     expect(validateDestination("javascript:alert(1)")).toBeNull();
-  });
-
-  it("cdn host answers 404 for /api/user/urls", async () => {
-    const res = await post(JSON.stringify({ destination: "https://x.test" }), { authorization: "ssu_test" }, "https://cdn.marcopisco.com/api/user/urls");
-    expect(res.status).toBe(404);
   });
 });

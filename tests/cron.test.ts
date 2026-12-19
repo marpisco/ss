@@ -30,7 +30,7 @@ describe("runScheduled", () => {
     expect(r.expired).toBe(1);
     expect(await fileRow("Gone1.png")).toBeNull();
     expect(await env.FILES.head("Gone1.png")).toBeNull();
-    expect(calls.flatMap((c) => c.files)).toContain("https://files.nvld.dev/Gone1.png");
+    expect(calls.flatMap((c) => c.files)).toContain("https://nvld.dev/Gone1.png");
     expect(await fileRow("Stay1.png")).not.toBeNull();
     expect(await fileRow("Stay2.png")).not.toBeNull();
   });
@@ -47,7 +47,7 @@ describe("runScheduled", () => {
   });
 
   it("retries queued purges: clears them on success, keeps them on failure", async () => {
-    await addPendingPurge(env.DB, "https://files.nvld.dev/A.png", 1);
+    await addPendingPurge(env.DB, "https://nvld.dev/A.png", 1);
     failPurge = true;
     expect((await runScheduled(env, NOW)).purged).toBe(0);
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_purges").first<{ n: number }>())!.n).toBe(1);
@@ -57,9 +57,9 @@ describe("runScheduled", () => {
   });
 
   it("retries a queued prefix purge as a prefix purge", async () => {
-    await addPendingPurge(env.DB, "files.nvld.dev/A.png", 1);
+    await addPendingPurge(env.DB, "nvld.dev/A.png", 1);
     expect((await runScheduled(env, NOW)).purged).toBe(1);
-    expect(calls).toEqual([expect.objectContaining({ files: [], prefixes: ["files.nvld.dev/A.png"] })]);
+    expect(calls).toEqual([expect.objectContaining({ files: [], prefixes: ["nvld.dev/A.png"] })]);
   });
 
   it("one failing delete does not stop the others", async () => {

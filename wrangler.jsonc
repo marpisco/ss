@@ -6,10 +6,13 @@
   // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
   "workers_dev": false,
   "preview_urls": false,
-  // custom domains; files.nvld.dev is the R2 bucket's own custom domain, not a Worker route
+  // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, whose apex is a GitHub Pages
+  // site, so only these three paths reach the Worker. Every other nvld.dev path is the ss-files R2 bucket (its custom domain).
   "routes": [
     { "pattern": "ss.nvld.dev", "custom_domain": true },
-    { "pattern": "cdn.marcopisco.com", "custom_domain": true }
+    { "pattern": "nvld.dev/u/*", "zone_name": "nvld.dev" },
+    { "pattern": "nvld.dev/view/*", "zone_name": "nvld.dev" },
+    { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" }
   ],
   "limits": { "cpu_ms": 1000 },
   "observability": { "enabled": true, "traces": { "enabled": true } },
@@ -45,11 +48,11 @@
   ],
   "vars": {
     "PUBLIC_BASE_URL": "https://ss.nvld.dev",
-    "FILES_BASE_URL": "https://files.nvld.dev",
-    "CDN_HOST": "cdn.marcopisco.com",
+    "SHARE_BASE_URL": "https://nvld.dev",
+    "FILES_BASE_URL": "https://nvld.dev",
     "OIDC_ISSUER": "https://auth.marcopisco.com",
     "OIDC_CLIENT_ID": "ss",
     "OIDC_REDIRECT_URI": "https://ss.nvld.dev/auth/callback",
-    "PURGE_ZONES": "nvld.dev=f3b5a69975691ca2f049061c94a5c0ac,marcopisco.com=51a3802ed3eea2e77a1ab5f37c298b70"
+    "PURGE_ZONES": "nvld.dev=f3b5a69975691ca2f049061c94a5c0ac"
   }
 }

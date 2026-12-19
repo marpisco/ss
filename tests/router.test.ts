@@ -1,20 +1,51 @@
 import { describe, expect, it } from "vitest";
 import { matchRoute, type Route } from "../src/router";
 
-const CDN = "cdn.marcopisco.com";
+const NVLD = "nvld.dev";
 const SS = "ss.nvld.dev";
 const nf: Route = { kind: "notFound" };
+const moved: Route = { kind: "moved" };
+const route = (host: string, method: string, path: string) => matchRoute(host, method, path, NVLD, SS);
 
-describe("matchRoute on the ss host", () => {
+describe("matchRoute on the share host (nvld.dev)", () => {
   it.each<[string, string, Route]>([
     ["GET", "/u/Fjwdsg.png", { kind: "u", value: "Fjwdsg.png" }],
     ["GET", "/view/Fjwdsg.png", { kind: "view", value: "Fjwdsg.png" }],
+    ["HEAD", "/view/Fjwdsg.png", { kind: "view", value: "Fjwdsg.png" }],
     ["POST", "/view/Fjwdsg.png", { kind: "viewUnlock", value: "Fjwdsg.png" }],
     ["GET", "/view/Fjwdsg.png/file", { kind: "viewFile", value: "Fjwdsg.png" }],
-    ["GET", "/raw/Fjwdsg.png", { kind: "raw", value: "Fjwdsg.png" }],
-    ["GET", "/r/Fjwdsg.png", { kind: "raw", value: "Fjwdsg.png" }],
     ["GET", "/go/abc123", { kind: "go", value: "abc123" }],
     ["POST", "/go/abc123", { kind: "goUnlock", value: "abc123" }],
+  ])("%s %s", (method, path, r) => expect(route(NVLD, method, path)).toEqual(r));
+
+  it.each<[string, string]>([
+    ["GET", "/"], ["GET", "/robots.txt"], ["GET", "/dashboard"], ["GET", "/auth/login"], ["GET", "/auth/callback"],
+    ["POST", "/api/upload"], ["POST", "/api/user/urls"], ["GET", "/raw/Fjwdsg.png"], ["GET", "/r/Fjwdsg.png"],
+    ["GET", "/index.html"], ["GET", "/view/a/b"], ["GET", "/u/"],
+  ])("%s %s is notFound", (method, path) => expect(route(NVLD, method, path)).toEqual(nf));
+});
+
+describe("matchRoute on the ss host", () => {
+  it.each<[string, string]>([
+    ["GET", "/u/Fjwdsg.png"], ["GET", "/view/Fjwdsg.png"], ["HEAD", "/view/Fjwdsg.png"],
+    ["GET", "/view/Fjwdsg.png/file"], ["GET", "/go/abc123"],
+  ])("%s %s moved to the share host", (method, path) => expect(route(SS, method, path)).toEqual(moved));
+
+  it.each<[string, string]>([["POST", "/view/Fjwdsg.png"], ["POST", "/go/abc123"]])(
+    "%s %s is notFound (a 301 would turn the POST into a GET)", (method, path) => expect(route(SS, method, path)).toEqual(nf),
+  );
+
+  it("keeps raw redirects on the ss host", () => {
+    expect(route(SS, "GET", "/raw/Fjwdsg.png")).toEqual({ kind: "raw", value: "Fjwdsg.png" });
+    expect(route(SS, "GET", "/r/Fjwdsg.png")).toEqual({ kind: "raw", value: "Fjwdsg.png" });
+  });
+
+  it("is one host when share and app hosts are equal (local dev): nothing moves", () => {
+    expect(matchRoute("localhost:18789", "GET", "/view/A.png", "localhost:18789", "localhost:18789")).toEqual({ kind: "view", value: "A.png" });
+    expect(matchRoute("localhost:18789", "GET", "/dashboard", "localhost:18789", "localhost:18789")).toEqual({ kind: "dashboard", path: "/dashboard" });
+  });
+
+  it.each<[string, string, Route]>([
     ["POST", "/api/upload", { kind: "upload" }],
     ["POST", "/api/user/urls", { kind: "shorten" }],
     ["GET", "/auth/login", { kind: "login" }],
@@ -26,34 +57,18 @@ describe("matchRoute on the ss host", () => {
     ["GET", "/robots.txt", { kind: "robots" }],
     ["GET", "/", { kind: "root" }],
     ["HEAD", "/raw/Fjwdsg.png", { kind: "raw", value: "Fjwdsg.png" }],
-  ])("%s %s", (method, path, route) => expect(matchRoute(SS, method, path, CDN)).toEqual(route));
+  ])("%s %s", (method, path, expected) => expect(route(SS, method, path)).toEqual(expected));
 
   it.each<[string, string]>([
     ["GET", "/api/upload"], ["POST", "/u/x"], ["GET", "/auth/logout"], ["POST", "/raw/x"],
     ["GET", "/view/..%2Fx"], ["GET", "/view/a%00b"], ["GET", "/view/.env"], ["GET", "/view/a/b"],
     ["GET", "/view/Fjwdsg.png/"], ["GET", "/u/"], ["GET", "/view/%E0%A4%A"], ["GET", "/nope"],
-  ])("%s %s is notFound", (method, path) => expect(matchRoute(SS, method, path, CDN)).toEqual(nf));
+  ])("%s %s is notFound", (method, path) => expect(route(SS, method, path)).toEqual(nf));
 
   it("keeps the case of names", () => {
-    expect(matchRoute(SS, "GET", "/view/fjwdsg.png", CDN)).toEqual({ kind: "view", value: "fjwdsg.png" });
+    expect(route(NVLD, "GET", "/view/fjwdsg.png")).toEqual({ kind: "view", value: "fjwdsg.png" });
   });
   it("treats an unknown host like ss", () => {
-    expect(matchRoute("localhost:18789", "GET", "/dashboard", CDN)).toEqual({ kind: "dashboard", path: "/dashboard" });
+    expect(matchRoute("localhost:18789", "GET", "/dashboard", NVLD, SS)).toEqual({ kind: "dashboard", path: "/dashboard" });
   });
-});
-
-describe("matchRoute on the cdn host", () => {
-  it.each<[string, string, Route]>([
-    ["GET", "/u/A.png", { kind: "u", value: "A.png" }],
-    ["GET", "/view/A.png", { kind: "view", value: "A.png" }],
-    ["GET", "/raw/A.png", { kind: "raw", value: "A.png" }],
-    ["GET", "/r/A.png", { kind: "raw", value: "A.png" }],
-    ["GET", "/go/abc", { kind: "go", value: "abc" }],
-    ["POST", "/api/upload", { kind: "upload" }],
-    ["GET", "/robots.txt", { kind: "robots" }],
-  ])("%s %s", (method, path, route) => expect(matchRoute(CDN, method, path, CDN)).toEqual(route));
-
-  it.each<[string, string]>([
-    ["GET", "/dashboard"], ["GET", "/auth/login"], ["POST", "/api/user/urls"], ["GET", "/"],
-  ])("%s %s is notFound", (method, path) => expect(matchRoute(CDN, method, path, CDN)).toEqual(nf));
 });
