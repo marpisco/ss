@@ -209,6 +209,11 @@ describe("parseArgs", () => {
     expect(parseArgs(["--export", "dir", "--owner", OWNER, "--dry-run"])).toEqual({ exportDir: "dir", owner: OWNER, remote: false, dryRun: true });
     expect(parseArgs(["--export", "dir", "--owner", OWNER, "--remote"]).remote).toBe(true);
   });
+  it("passes the target environment through (an instance in a named wrangler environment)", () => {
+    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--remote", "--env", "production"]).env).toBe("production");
+    expect(parseArgs(["--export", "dir", "--owner", OWNER]).env).toBeUndefined();
+    expect(() => parseArgs(["--export", "dir", "--owner", OWNER, "--env"])).toThrow(/--env/);
+  });
   it("rejects an invalid owner id and missing flags", () => {
     expect(() => parseArgs(["--export", "d", "--owner", "usr_nope"])).toThrow(/owner/);
     expect(() => parseArgs(["--owner", OWNER])).toThrow(/--export/);

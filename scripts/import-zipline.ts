@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getPlatformProxy } from "wrangler";
 import { parseArgs } from "../src/import/args";
 import { planImport, type ExportFile, type ExportUrl, type PlannedFile } from "../src/import/plan";
 import { toSql } from "../src/import/sql";
@@ -18,29 +19,76 @@ function wrangler(args: string[]): void {
 
 const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
-/** sha256 of the object as R2 now stores it, or null when it cannot be read back. */
-function storedSha256(bucket: string, name: string, where: string): string | null {
-  const tmp = join(OUT_DIR, "readback.tmp");
-  try {
-    wrangler(["r2", "object", "get", `${bucket}/${name}`, "--file", tmp, where]);
-    return sha256Of(readFileSync(tmp));
-  } catch {
-    return null;
-  } finally {
-    rmSync(tmp, { force: true });
-  }
+type PutOptions = { contentType: string; disposition?: string; cacheControl?: string | null };
+type Bucket = PlannedFile["bucket"];
+/** Where the objects go. `sha256` is the object as R2 now stores it, or null when it cannot be read back. */
+type Store = {
+  put(bucket: Bucket, name: string, file: string, o: PutOptions): Promise<void>;
+  sha256(bucket: Bucket, name: string): Promise<string | null>;
+  close(): Promise<void>;
+};
+
+/**
+ * Remote buckets through the wrangler CLI, by name: `ss-files` and `ss-private`, the names a Worker called `ss` gets.
+ * `where` is `--remote` plus the target environment, if any.
+ */
+function remoteStore(where: string[]): Store {
+  return {
+    async put(bucket, name, file, o) {
+      const args = ["r2", "object", "put", `${bucket}/${name}`, "--file", file, "--content-type", o.contentType, ...where];
+      if (o.disposition) args.push("--content-disposition", o.disposition);
+      if (o.cacheControl) args.push("--cache-control", o.cacheControl);
+      wrangler(args);
+    },
+    async sha256(bucket, name) {
+      const tmp = join(OUT_DIR, "readback.tmp");
+      try {
+        wrangler(["r2", "object", "get", `${bucket}/${name}`, "--file", tmp, ...where]);
+        return sha256Of(readFileSync(tmp));
+      } catch {
+        return null;
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+    },
+    async close() {},
+  };
 }
 
-function putObject(bucket: string, name: string, file: string, o: { contentType: string; disposition?: string; cacheControl?: string | null }, where: string): void {
-  const args = ["r2", "object", "put", `${bucket}/${name}`, "--file", file, "--content-type", o.contentType, where];
-  if (o.disposition) args.push("--content-disposition", o.disposition);
-  if (o.cacheControl) args.push("--cache-control", o.cacheControl);
-  wrangler(args);
+type LocalBucket = {
+  put(key: string, value: Uint8Array, o: { httpMetadata: { contentType: string; contentDisposition?: string; cacheControl?: string } }): Promise<unknown>;
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+};
+
+/**
+ * Local buckets are named after their bindings, which the CLI refuses as bucket names: they are reached through the
+ * local bindings instead (the same storage `wrangler dev` uses).
+ */
+async function localStore(envName?: string): Promise<Store> {
+  const { env, dispose } = await getPlatformProxy<{ FILES: LocalBucket; PRIVATE: LocalBucket }>({ environment: envName });
+  const of = (bucket: Bucket) => (bucket === "ss-files" ? env.FILES : env.PRIVATE);
+  return {
+    async put(bucket, name, file, o) {
+      await of(bucket).put(name, readFileSync(file), {
+        httpMetadata: {
+          contentType: o.contentType,
+          ...(o.disposition ? { contentDisposition: o.disposition } : {}),
+          ...(o.cacheControl ? { cacheControl: o.cacheControl } : {}),
+        },
+      });
+    },
+    async sha256(bucket, name) {
+      const obj = await of(bucket).get(name);
+      return obj ? sha256Of(Buffer.from(await obj.arrayBuffer())) : null;
+    },
+    close: dispose,
+  };
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
-  const where = args.remote ? "--remote" : "--local";
+  // `where` follows every wrangler command: local or remote, plus the target environment's config.
+  const where = [args.remote ? "--remote" : "--local", ...(args.env ? ["--env", args.env] : [])];
   const files = JSON.parse(readFileSync(join(args.exportDir, "files.json"), "utf8")) as ExportFile[];
   const urls = JSON.parse(readFileSync(join(args.exportDir, "urls.json"), "utf8")) as ExportUrl[];
   const plan = planImport(files, urls, args.owner, Date.now());
@@ -63,21 +111,25 @@ function main(): void {
   }
 
   mkdirSync(OUT_DIR, { recursive: true });
-  if (!args.remote) wrangler(["d1", "migrations", "apply", "ss", "--local"]);
+  if (!args.remote) wrangler(["d1", "migrations", "apply", "DB", ...where]);
+  const store = args.remote ? remoteStore(where) : await localStore(args.env);
 
   const robots = join(OUT_DIR, "robots.txt");
   writeFileSync(robots, ROBOTS);
-  putObject("ss-files", "robots.txt", robots, { contentType: "text/plain; charset=utf-8", cacheControl: "public, max-age=86400" }, where);
+  await store.put("ss-files", "robots.txt", robots, { contentType: "text/plain; charset=utf-8", cacheControl: "public, max-age=86400" });
 
   for (const f of good) {
-    putObject(f.bucket, f.row.name, join(args.exportDir, "files", f.row.name),
-      { contentType: f.contentType, disposition: f.contentDisposition, cacheControl: f.cacheControl }, where);
+    await store.put(f.bucket, f.row.name, join(args.exportDir, "files", f.row.name),
+      { contentType: f.contentType, disposition: f.contentDisposition, cacheControl: f.cacheControl });
   }
 
   // Read every object back from R2 and compare with the export before any row points at it.
+  const stored = new Map<string, string | null>();
+  for (const f of good) stored.set(`${f.bucket}/${f.row.name}`, await store.sha256(f.bucket, f.row.name));
+  await store.close();
   const readBack = readBackMismatches(
     good.map((f) => ({ bucket: f.bucket, name: f.row.name, sha256: bySha.get(f.row.name)! })),
-    (bucket, name) => storedSha256(bucket, name, where),
+    (bucket, name) => stored.get(`${bucket}/${name}`) ?? null,
   );
   if (readBack.length > 0) console.error(`read-back check failed: ${JSON.stringify(readBack)}`);
   const broken = new Set(readBack.map((r) => r.name));
@@ -87,7 +139,7 @@ function main(): void {
   for (let i = 0; i < statements.length; i += SQL_CHUNK) {
     const chunk = join(OUT_DIR, `import-${String(i / SQL_CHUNK).padStart(3, "0")}.sql`);
     writeFileSync(chunk, `${statements.slice(i, i + SQL_CHUNK).join("\n")}\n`);
-    wrangler(["d1", "execute", "ss", where, "--file", chunk, "-y"]);
+    wrangler(["d1", "execute", "DB", ...where, "--file", chunk, "-y"]);
   }
 
   console.log(JSON.stringify({
@@ -97,4 +149,4 @@ function main(): void {
   process.exit(bad.length > 0 || readBack.length > 0 ? 1 : 0);
 }
 
-main();
+await main();

@@ -1,22 +1,14 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // The top level is the template that the Deploy to Cloudflare button and a plain `wrangler deploy` use: no routes (it
+  // answers on *.workers.dev), no resource IDs (D1 and both R2 buckets are created on the first deploy, named after the
+  // Worker), and empty vars (every URL defaults to the request's own origin, files are served by the Worker, no purge).
+  // An instance with its own domains lives in a named environment, deployed with `--env <name>`.
   "name": "ss",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-19",
-  // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
-  // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, so only the three share paths and
-  // the page assets (ss.css, _design, served as static assets) reach the Worker. Every other nvld.dev path is the ss-files
-  // R2 bucket (its custom domain).
-  "routes": [
-    { "pattern": "ss.nvld.dev", "custom_domain": true },
-    { "pattern": "nvld.dev/u/*", "zone_name": "nvld.dev" },
-    { "pattern": "nvld.dev/view/*", "zone_name": "nvld.dev" },
-    { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" },
-    { "pattern": "nvld.dev/ss.css", "zone_name": "nvld.dev" },
-    { "pattern": "nvld.dev/_design/*", "zone_name": "nvld.dev" }
-  ],
   "limits": { "cpu_ms": 1000 },
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "triggers": { "crons": ["0 * * * *"] },
@@ -25,18 +17,8 @@
     "binding": "ASSETS",
     "run_worker_first": ["/*", "!/_design/*", "!/ss.css", "!/ss-upload.js"]
   },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "ss",
-      "database_id": "1fbc3bd8-984e-4d57-bd85-f059cb7b4706",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "r2_buckets": [
-    { "binding": "FILES", "bucket_name": "ss-files" },
-    { "binding": "PRIVATE", "bucket_name": "ss-private" }
-  ],
+  "d1_databases": [{ "binding": "DB", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "FILES" }, { "binding": "PRIVATE" }],
   "ratelimits": [
     {
       "name": "PASSWORD_LIMITER",
@@ -50,12 +32,65 @@
     }
   ],
   "vars": {
-    "PUBLIC_BASE_URL": "https://ss.nvld.dev",
-    "SHARE_BASE_URL": "https://nvld.dev",
-    "FILES_BASE_URL": "https://nvld.dev",
-    "OIDC_ISSUER": "https://auth.marcopisco.com",
+    "PUBLIC_BASE_URL": "",
+    "SHARE_BASE_URL": "",
+    "FILES_BASE_URL": "",
+    "OIDC_ISSUER": "",
     "OIDC_CLIENT_ID": "ss",
-    "OIDC_REDIRECT_URI": "https://ss.nvld.dev/auth/callback",
-    "PURGE_ZONES": "nvld.dev=f3b5a69975691ca2f049061c94a5c0ac"
+    "OIDC_REDIRECT_URI": "",
+    "PURGE_ZONES": ""
+  },
+  "env": {
+    // The live instance. Bindings, vars and routes are not inherited from the top level, so each one is repeated here.
+    "production": {
+      "name": "ss",
+      // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
+      "workers_dev": false,
+      "preview_urls": false,
+      // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, so only the three share paths
+      // and the page assets (ss.css, _design, served as static assets) reach the Worker. Every other nvld.dev path is the
+      // ss-files R2 bucket (its custom domain).
+      "routes": [
+        { "pattern": "ss.nvld.dev", "custom_domain": true },
+        { "pattern": "nvld.dev/u/*", "zone_name": "nvld.dev" },
+        { "pattern": "nvld.dev/view/*", "zone_name": "nvld.dev" },
+        { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" },
+        { "pattern": "nvld.dev/ss.css", "zone_name": "nvld.dev" },
+        { "pattern": "nvld.dev/_design/*", "zone_name": "nvld.dev" }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "ss",
+          "database_id": "1fbc3bd8-984e-4d57-bd85-f059cb7b4706",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "FILES", "bucket_name": "ss-files" },
+        { "binding": "PRIVATE", "bucket_name": "ss-private" }
+      ],
+      "ratelimits": [
+        {
+          "name": "PASSWORD_LIMITER",
+          "namespace_id": "1001",
+          "simple": { "limit": 5, "period": 60 }
+        },
+        {
+          "name": "PASSWORD_TARGET_LIMITER",
+          "namespace_id": "1002",
+          "simple": { "limit": 20, "period": 60 }
+        }
+      ],
+      "vars": {
+        "PUBLIC_BASE_URL": "https://ss.nvld.dev",
+        "SHARE_BASE_URL": "https://nvld.dev",
+        "FILES_BASE_URL": "https://nvld.dev",
+        "OIDC_ISSUER": "https://auth.marcopisco.com",
+        "OIDC_CLIENT_ID": "ss",
+        "OIDC_REDIRECT_URI": "https://ss.nvld.dev/auth/callback",
+        "PURGE_ZONES": "nvld.dev=f3b5a69975691ca2f049061c94a5c0ac"
+      }
+    }
   }
 }

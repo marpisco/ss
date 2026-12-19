@@ -10,8 +10,15 @@
     "types": "wrangler types --strict-vars=false",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
-    "deploy": "wrangler d1 migrations apply ss --remote && wrangler deploy",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
     "dev": "bun run design:copy && wrangler dev"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OIDC_CLIENT_SECRET": { "description": "Client secret of this app at your OIDC provider (the issuer in OIDC_ISSUER)." },
+      "UNLOCK_SECRET": { "description": "At least 32 random bytes, e.g. `openssl rand -base64 48`. Signs the password-unlock cookies." },
+      "PURGE_TOKEN": { "description": "API token with Cache Purge on the zones in PURGE_ZONES. Any value when PURGE_ZONES is empty." }
+    }
   },
   "dependencies": {
     "@marpisco/design": "github:marpisco/design#v0.2.5",
