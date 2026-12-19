@@ -21,9 +21,12 @@ export const randomName = (ext: string, rng?: (n: number) => Uint8Array): string
 
 export const isValidName = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name);
 
-/** Paths the Worker owns on nvld.dev; a stored file with one of these names could never be reached. */
-const RESERVED_NAMES = new Set(["u", "view", "go"]);
-export const isReservedName = (name: string): boolean => RESERVED_NAMES.has(name.toLowerCase());
+/**
+ * Paths the Worker or its static assets own on nvld.dev (and robots.txt); a stored file with one of these names could never
+ * be reached, or would shadow the share pages' assets. Anything starting with `_` is kept for assets such as `_design`.
+ */
+const RESERVED_NAMES = new Set(["u", "view", "go", "ss.css", "robots.txt"]);
+export const isReservedName = (name: string): boolean => name.startsWith("_") || RESERVED_NAMES.has(name.toLowerCase());
 
 export function decodeFilenameHeader(raw: string | null): string | null {
   if (raw === null) return null;

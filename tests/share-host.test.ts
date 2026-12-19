@@ -134,19 +134,24 @@ describe("generated share links", () => {
 });
 
 describe("names the Worker owns on nvld.dev", () => {
-  it.each(["u", "view", "go", "View", "GO"])("%s is reserved", (n) => expect(isReservedName(n)).toBe(true));
-  it.each(["Abc123.png", "view.png", "u.txt", "go1"])("%s is not", (n) => expect(isReservedName(n)).toBe(false));
+  it.each(["u", "view", "go", "View", "GO", "ss.css", "SS.CSS", "robots.txt", "Robots.TXT", "_design", "_x.png", "_"])(
+    "%s is reserved", (n) => expect(isReservedName(n)).toBe(true),
+  );
+  it.each(["Abc123.png", "view.png", "u.txt", "go1", "ss.css.png", "robots.txt1", "a_design"])(
+    "%s is not", (n) => expect(isReservedName(n)).toBe(false),
+  );
 
   it("an upload name generator that returns a reserved name is skipped", async () => {
-    const seq = ["view", "u", "Good01.png"];
+    const seq = ["view", "u", "ss.css", "Robots.txt", "Good01.png"];
     const name = await reserveUniqueName(env.DB, { ext: "png", ownerId: "usr_x", originalName: "x", type: "image/png", now: 1 }, () => seq.shift()!);
     expect(name).toBe("Good01.png");
   });
 
   it("the importer skips reserved names", () => {
     const base = (files as ExportFile[])[0]!;
-    const p = planImport([{ ...base, name: "view" }, { ...base, name: "go" }], [], "usr_x", Date.now());
+    const names = ["view", "go", "ss.css", "ROBOTS.TXT", "_design"];
+    const p = planImport(names.map((name) => ({ ...base, name })), [], "usr_x", Date.now());
     expect(p.files).toHaveLength(0);
-    expect(p.report.skippedInvalidName).toBe(2);
+    expect(p.report.skippedInvalidName).toBe(names.length);
   });
 });
