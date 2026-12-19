@@ -191,6 +191,15 @@ describe("/view page", () => {
     expect((await fileRow("Pub1.png"))?.views).toBe(2);
   });
 
+  it("a text file's view page holds the preview, so it is never cached", async () => {
+    await seedFile({ name: "Txt1.txt", type: "text/plain; charset=utf-8", body: "hello" });
+    const first = await call(`${SS}/view/Txt1.txt`);
+    expect(first.headers.get("cache-control")).toBe("private, no-store");
+    expect(await caches.default.match(new Request(`${SS}/view/Txt1.txt`))).toBeUndefined();
+    expect((await call(`${SS}/view/Txt1.txt`)).headers.get("x-ss-cache")).toBe("miss");
+    expect((await fileRow("Txt1.txt"))?.views).toBe(2);
+  });
+
   it("does not count HEAD requests", async () => {
     await seedFile({ name: "Pub1.png" });
     await call(`${SS}/view/Pub1.png`, { method: "HEAD" });

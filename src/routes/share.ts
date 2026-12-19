@@ -24,12 +24,13 @@ async function readTextPreview(bucket: R2Bucket, f: FileRow): Promise<TextPrevie
 }
 
 async function viewPublic(file: FileRow, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const html = renderViewPage(
-    env, file, await readTextPreview(env.FILES, file), `${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`,
-  );
-  const res = htmlResponse(html, 200, env, { "cache-control": VIEW_CACHE_CONTROL });
+  const preview = await readTextPreview(env.FILES, file);
+  const html = renderViewPage(env, file, preview, `${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`);
+  // A page that embeds the file's text is never cached: only pages that link to the bytes are.
+  const cacheable = preview === null;
+  const res = htmlResponse(html, 200, env, { "cache-control": cacheable ? VIEW_CACHE_CONTROL : NO_STORE });
   if (request.method !== "HEAD") {
-    ctx.waitUntil(caches.default.put(cacheKey(request), res.clone()));
+    if (cacheable) ctx.waitUntil(caches.default.put(cacheKey(request), res.clone()));
     ctx.waitUntil(addView(env.DB, file.name));
   }
   res.headers.set("x-ss-cache", "miss");
