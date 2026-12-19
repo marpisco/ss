@@ -1,3 +1,4 @@
+import { runScheduled } from "./cron";
 import { handleDashboard } from "./routes/dashboard";
 import { handleCallback, handleLogin, handleLogout } from "./routes/auth";
 import { handleShorten } from "./routes/shorten";
@@ -50,5 +51,7 @@ export default {
     out.headers.set("x-robots-tag", "noindex, nofollow");
     return out;
   },
-  async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {},
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(runScheduled(env, Date.now()));
+  },
 } satisfies ExportedHandler<Env>;

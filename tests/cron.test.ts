@@ -1,0 +1,89 @@
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { addPendingPurge } from "../src/db/sessions";
+import { runScheduled } from "../src/cron";
+import { fileRow, resetDb, seedFile } from "./helpers";
+
+const NOW = 10_000_000;
+type Call = { url: string; files: string[] };
+let calls: Call[];
+let failPurge: boolean;
+
+beforeEach(async () => {
+  await resetDb();
+  for (const b of [env.FILES, env.PRIVATE]) for (const o of (await b.list()).objects) await b.delete(o.key);
+  calls = [];
+  failPurge = false;
+  vi.restoreAllMocks();
+  vi.spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), files: JSON.parse(String(init?.body)).files });
+    return new Response(JSON.stringify({ success: !failPurge }), { status: failPurge ? 500 : 200 });
+  }) as typeof fetch);
+});
+
+describe("runScheduled", () => {
+  it("deletes files past deletesAt (object, row, purge of the exact URL) and keeps future ones", async () => {
+    await seedFile({ name: "Gone1.png", deletesAt: NOW - 1 });
+    await seedFile({ name: "Stay1.png", deletesAt: NOW + 1000 });
+    await seedFile({ name: "Stay2.png" });
+    const r = await runScheduled(env, NOW);
+    expect(r.expired).toBe(1);
+    expect(await fileRow("Gone1.png")).toBeNull();
+    expect(await env.FILES.head("Gone1.png")).toBeNull();
+    expect(calls.flatMap((c) => c.files)).toContain("https://files.nvld.dev/Gone1.png");
+    expect(await fileRow("Stay1.png")).not.toBeNull();
+    expect(await fileRow("Stay2.png")).not.toBeNull();
+  });
+
+  it("removes a stale pending row and its half-written object, keeps a fresh pending row", async () => {
+    await seedFile({ name: "Half1.png", status: "pending", createdAt: NOW - 2 * 3600_000 });
+    await seedFile({ name: "Fresh1.png", status: "pending", createdAt: NOW - 1000 });
+    const r = await runScheduled(env, NOW);
+    expect(r.stale).toBe(1);
+    expect(await fileRow("Half1.png")).toBeNull();
+    expect(await env.FILES.head("Half1.png")).toBeNull();
+    expect(await fileRow("Fresh1.png")).not.toBeNull();
+    expect(await env.FILES.head("Fresh1.png")).not.toBeNull();
+  });
+
+  it("retries queued purges: clears them on success, keeps them on failure", async () => {
+    await addPendingPurge(env.DB, "https://files.nvld.dev/A.png", 1);
+    failPurge = true;
+    expect((await runScheduled(env, NOW)).purged).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_purges").first<{ n: number }>())!.n).toBe(1);
+    failPurge = false;
+    expect((await runScheduled(env, NOW)).purged).toBe(1);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_purges").first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it("one failing delete does not stop the others", async () => {
+    await seedFile({ name: "Bad1.png", deletesAt: NOW - 5 });
+    await seedFile({ name: "Good1.png", deletesAt: NOW - 4 });
+    const realDelete = env.FILES.delete.bind(env.FILES);
+    (env.FILES as { delete: unknown }).delete = async (k: string) => {
+      if (k === "Bad1.png") throw new Error("r2 down");
+      return realDelete(k);
+    };
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const r = await runScheduled(env, NOW);
+      expect(r.expired).toBe(1);
+    } finally {
+      (env.FILES as { delete: unknown }).delete = realDelete;
+    }
+    expect(await fileRow("Good1.png")).toBeNull();
+    expect(await fileRow("Bad1.png")).not.toBeNull(); // stays retryable
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(spy.mock.calls[0]![0]))).toMatchObject({ event: "cron_failed", name: "Bad1.png" });
+  });
+
+  it("sweeps expired sessions and flows", async () => {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO sessions VALUES ('h','o','e','n','c','t',1,5)"),
+      env.DB.prepare("INSERT INTO oidc_flows VALUES ('s','n','v',1,5)"),
+    ]);
+    await runScheduled(env, NOW);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())!.n).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM oidc_flows").first<{ n: number }>())!.n).toBe(0);
+  });
+});
