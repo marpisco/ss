@@ -81,7 +81,7 @@ describe("file sorting", () => {
       size: ["size ASC, name", "size DESC, name"],
       views: ["views ASC, name", "views DESC, name"],
       created: ["created_at ASC, name", "created_at DESC, name"],
-      accessed: ["last_viewed_at IS NULL, last_viewed_at ASC, name", "last_viewed_at IS NULL, last_viewed_at DESC, name"],
+      viewed: ["last_viewed_at IS NULL, last_viewed_at ASC, name", "last_viewed_at IS NULL, last_viewed_at DESC, name"],
     };
     expect([...FILE_SORTS].sort()).toEqual(Object.keys(expected).sort());
     for (const sort of FILE_SORTS) {
@@ -99,6 +99,8 @@ describe("file sorting", () => {
     expect(parseFileSort("size", "sideways")).toEqual({ sort: "size", order: "desc" });
     expect(parseFileSort("file", null)).toEqual({ sort: "file", order: "asc" });
     expect(parseFileSort("views", "asc")).toEqual({ sort: "views", order: "asc" });
+    // the column's first name, from before it was called "last viewed", still works
+    expect(parseFileSort("accessed", "asc")).toEqual({ sort: "viewed", order: "asc" });
     // never interpolates a value from outside the whitelist, even if one is forced past the types
     expect(fileOrderBy({ sort: "x; DROP TABLE files" as never, order: "asc" })).toBe("created_at DESC, name");
     expect(fileOrderBy({ sort: "size", order: "1; --" as never })).toBe("size DESC, name");
@@ -118,7 +120,7 @@ describe("file sorting", () => {
     expect((await listFiles(db(), "usr_A", { page: 1 })).rows.map((x) => x.name)).toEqual(["c.png", "a.png", "b.png"]);
   });
 
-  it("files never viewed sort last by accessed, both ways", async () => {
+  it("files never viewed sort last by last viewed, both ways", async () => {
     for (const n of ["never1.png", "old.png", "never2.png", "new.png"]) {
       await reservePending(db(), f(n));
       await markReady(db(), n, 1);
@@ -126,7 +128,7 @@ describe("file sorting", () => {
     await addView(db(), "old.png", 100);
     await addView(db(), "new.png", 200);
     const names = async (order: "asc" | "desc") =>
-      (await listFiles(db(), "usr_A", { page: 1, sort: "accessed", order })).rows.map((x) => x.name);
+      (await listFiles(db(), "usr_A", { page: 1, sort: "viewed", order })).rows.map((x) => x.name);
     expect(await names("desc")).toEqual(["new.png", "old.png", "never1.png", "never2.png"]);
     expect(await names("asc")).toEqual(["old.png", "new.png", "never1.png", "never2.png"]);
   });

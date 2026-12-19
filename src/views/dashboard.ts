@@ -90,22 +90,28 @@ function viewSwitch(s: FileListState): string {
   return `<p class="ss-switch" role="group" aria-label="view">${items.join("")}</p>`;
 }
 
-/** `sort: file size views created accessed`: the grid's sort control, and the list's on narrow screens (no headers). */
+/** What each sort is called on the page: its header in the list and its word in the sort row. */
+const SORT_LABEL: Record<FileSort, string> = { file: "file", size: "size", views: "views", created: "created", viewed: "last viewed" };
+
+/** `sort: file size views created last viewed`: the grid's sort control, and the list's on narrow screens (no headers). */
 function sortRow(s: FileListState, cls = ""): string {
-  const items = FILE_SORTS.map((c) => (c === s.sort ? current(`${c} ${ARROW[s.order]}`) : switchLink(c, filesHref(s, sortChange(s, c)))));
+  const items = FILE_SORTS.map((c) =>
+    c === s.sort ? current(`${SORT_LABEL[c]} ${ARROW[s.order]}`) : switchLink(SORT_LABEL[c], filesHref(s, sortChange(s, c))));
   return `<p class="ss-sort ss-meta${cls}">sort: ${items.join("")}</p>`;
 }
 
-const SORTABLE_TH = new RegExp(`<th scope="col">(${FILE_SORTS.join("|")})</th>`, "g");
+const SORT_BY_LABEL = new Map(FILE_SORTS.map((c) => [SORT_LABEL[c], c]));
+const SORTABLE_TH = new RegExp(`<th scope="col">(${[...SORT_BY_LABEL.keys()].join("|")})</th>`, "g");
 
 /** table() escapes its headers, so the sortable ones become links afterwards. Only header cells carry scope="col". */
 function sortableHeaders(tableHtml: string, s: FileListState): string {
-  return tableHtml.replace(SORTABLE_TH, (_, c: FileSort) => {
+  return tableHtml.replace(SORTABLE_TH, (_, label: string) => {
+    const c = SORT_BY_LABEL.get(label)!;
     const active = c === s.sort;
     const href = escapeHtml(filesHref(s, sortChange(s, c)));
     return active
-      ? `<th scope="col" aria-sort="${ARIA_SORT[s.order]}"><a class="ss-sort-link ss-sort-link--active" href="${href}">${c} ${ARROW[s.order]}</a></th>`
-      : `<th scope="col"><a class="ss-sort-link" href="${href}">${c}</a></th>`;
+      ? `<th scope="col" aria-sort="${ARIA_SORT[s.order]}"><a class="ss-sort-link ss-sort-link--active" href="${href}">${label} ${ARROW[s.order]}</a></th>`
+      : `<th scope="col"><a class="ss-sort-link" href="${href}">${label}</a></th>`;
   });
 }
 
@@ -123,7 +129,7 @@ function fileList(session: SessionRow, env: Env, rows: FileRow[], s: FileListSta
     ];
   });
   const list = table({
-    columns: ["file", "size", "views", "access", "created", "accessed", ""],
+    columns: ["file", "size", "views", "access", "created", "last viewed", ""],
     rows: cells,
     empty: s.q ? "no files match this search" : "no files yet",
   });
@@ -131,7 +137,7 @@ function fileList(session: SessionRow, env: Env, rows: FileRow[], s: FileListSta
 }
 
 /**
- * A square preview: images as they are (public ones straight from the files host, protected ones through the owner's
+ * A 16:9 preview: whole images, letterboxed (public ones straight from the files host, protected ones through the owner's
  * /content, which counts no view), anything else its extension as text.
  */
 function thumb(env: Env, f: FileRow): string {

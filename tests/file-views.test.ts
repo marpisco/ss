@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { call, fileRow, resetDb, seedFile, signIn, TEMPLATE_VARS, ZIPLINE_HASH } from "./helpers";
 
-// The files page in list and grid view: sorting, the view switch and its cookie, previews, and "accessed".
+// The files page in list and grid view: sorting, the view switch and its cookie, previews, and "last viewed".
 const SS = "https://ss.nvld.dev";
 let session: { cookie: string; csrf: string };
 
@@ -45,8 +45,8 @@ describe("list view sorting", () => {
 
   it("every sortable header is a link; the active one reverses, the others start at their own order", async () => {
     const html = await page("/dashboard");
-    for (const [label, first] of [["file", "asc"], ["size", "desc"], ["views", "desc"], ["accessed", "desc"]] as const) {
-      expect(params(hrefIn(headerOf(html, label))), label).toMatchObject({ sort: label, order: first, view: "list" });
+    for (const [label, sort, first] of [["file", "file", "asc"], ["size", "size", "desc"], ["views", "views", "desc"], ["last viewed", "viewed", "desc"]] as const) {
+      expect(params(hrefIn(headerOf(html, label))), label).toMatchObject({ sort, order: first, view: "list" });
     }
     expect(params(hrefIn(headerOf(html, "created")))).toMatchObject({ sort: "created", order: "asc" });
     // access and the actions column stay plain
@@ -58,6 +58,8 @@ describe("list view sorting", () => {
     expect(inOrder(html, ["Big1.png", "Mid1.png", "Small1.png"])).toBe(true);
     expect(headerOf(html, "size")).toContain("size ↓");
     expect(params(hrefIn(headerOf(html, "size")))).toMatchObject({ sort: "size", order: "asc" });
+    // the old sort value still works
+    expect(headerOf(await page("/dashboard?sort=accessed&order=asc"), "last viewed")).toContain("last viewed ↑");
     const asc = await page("/dashboard?sort=size&order=asc");
     expect(headerOf(asc, "size")).toContain("size ↑");
     expect(headerOf(asc, "size")).toContain('aria-sort="ascending"');
@@ -75,7 +77,7 @@ describe("list view sorting", () => {
 
   it("sorting keeps the view and the search and goes back to page 1", async () => {
     const html = await page("/dashboard?view=list&q=png&page=2&sort=size&order=desc");
-    for (const label of ["file", "size", "views", "created", "accessed"]) {
+    for (const label of ["file", "size", "views", "created", "last viewed"]) {
       const p = params(hrefIn(headerOf(html, label)));
       expect(p, label).toMatchObject({ view: "list", q: "png" });
       expect(p.page, label).toBeUndefined();
@@ -176,9 +178,10 @@ describe("grid view", () => {
     const html = await page("/dashboard?view=grid&sort=views&order=asc&q=Pub");
     const row = /<p class="ss-sort[^"]*">.*?<\/p>/s.exec(html)![0];
     expect(row).toContain('<span class="ss-switch-current" aria-current="true">views ↑</span>');
+    expect(row).toContain(">last viewed</a>");
     const links = filesLinks(row).map(params);
     // the default sort (created, newest first) leaves sort and order out of its link
-    expect(links.map((p) => p.sort ?? "created")).toEqual(["file", "size", "created", "accessed"]);
+    expect(links.map((p) => p.sort ?? "created")).toEqual(["file", "size", "created", "viewed"]);
     for (const p of links) expect(p).toMatchObject({ view: "grid", q: "Pub" });
     expect(html).not.toContain('<table class="d-table">');
   });
@@ -191,16 +194,16 @@ describe("grid view", () => {
   });
 });
 
-describe("accessed", () => {
+describe("last viewed", () => {
   it("a counted view of a public file stamps last_viewed_at and the list shows it", async () => {
     await seedFile({ name: "Pub1.png" });
-    expect(await page("/dashboard")).toContain("<td data-label=\"accessed\">—</td>");
+    expect(await page("/dashboard")).toContain("<td data-label=\"last viewed\">—</td>");
     const before = Date.now();
     expect((await call("https://nvld.dev/view/Pub1.png")).status).toBe(200);
     const row = (await fileRow("Pub1.png"))!;
     expect(row.views).toBe(1);
     expect(Number(row.last_viewed_at)).toBeGreaterThanOrEqual(before);
-    expect(await page("/dashboard")).not.toContain("<td data-label=\"accessed\">—</td>");
+    expect(await page("/dashboard")).not.toContain("<td data-label=\"last viewed\">—</td>");
   });
 
   it("a counted view of a protected file stamps it too", async () => {

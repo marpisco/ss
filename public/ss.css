@@ -57,12 +57,13 @@ main.d-shell:has(.ss-wide) { max-width: 1232px; }
 .ss-sort-link--active { color: var(--accent); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .ss-switch-link:hover, .ss-sort-link:hover { color: var(--accent-hover); } }
 
-/* grid: a square preview on the surface, then name, size and day, and "private" when protected. Cards are spacing only. */
-.ss-grid { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px 16px; }
+/* grid: a 16:9 preview showing the whole image on the surface, then name, size and day, and "private" when protected.
+   Cards are spacing only. */
+.ss-grid { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px 16px; }
 .ss-grid > li { min-width: 0; }
 .ss-card { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; }
-.ss-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden; margin-bottom: 4px; background: var(--surface); }
-.ss-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ss-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; margin-bottom: 4px; background: var(--surface); }
+.ss-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ss-thumb--ext { font-size: 28px; color: var(--subtle); }
 .ss-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
 .ss-card .ss-meta { font-size: 13px; }

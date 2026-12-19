@@ -81,7 +81,7 @@ export async function consumeView(db: D1Database, name: string, now: number): Pr
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-export const FILE_SORTS = ["file", "size", "views", "created", "accessed"] as const;
+export const FILE_SORTS = ["file", "size", "views", "created", "viewed"] as const;
 export type FileSort = (typeof FILE_SORTS)[number];
 export type SortOrder = "asc" | "desc";
 export type FileSortChoice = { sort: FileSort; order: SortOrder };
@@ -92,26 +92,29 @@ const SORT_SQL: Record<FileSort, string> = {
   size: "size",
   views: "views",
   created: "created_at",
-  accessed: "last_viewed_at",
+  viewed: "last_viewed_at",
 };
 /** The order a column starts in when first chosen: names A to Z, everything else biggest or newest first. */
-export const FIRST_ORDER: Record<FileSort, SortOrder> = { file: "asc", size: "desc", views: "desc", created: "desc", accessed: "desc" };
+export const FIRST_ORDER: Record<FileSort, SortOrder> = { file: "asc", size: "desc", views: "desc", created: "desc", viewed: "desc" };
+/** Older names of a sort that links may still carry. */
+const SORT_ALIASES: Record<string, FileSort> = { accessed: "viewed" };
 export const DEFAULT_SORT: FileSortChoice = { sort: "created", order: "desc" };
 
 const isSort = (v: unknown): v is FileSort => typeof v === "string" && Object.hasOwn(SORT_SQL, v);
 const isOrder = (v: unknown): v is SortOrder => v === "asc" || v === "desc";
 
 /** From the query string: an unknown column is the default sort; a bad order is that column's first order. */
-export function parseFileSort(sort: string | null, order: string | null): FileSortChoice {
+export function parseFileSort(raw: string | null, order: string | null): FileSortChoice {
+  const sort = raw !== null && Object.hasOwn(SORT_ALIASES, raw) ? SORT_ALIASES[raw] : raw;
   if (!isSort(sort)) return DEFAULT_SORT;
   return { sort, order: isOrder(order) ? order : FIRST_ORDER[sort] };
 }
 
-/** ORDER BY body, `name` breaking ties. Files never viewed sort last by accessed in both directions. */
+/** ORDER BY body, `name` breaking ties. Files never viewed sort last by last viewed in both directions. */
 export function fileOrderBy(c: FileSortChoice): string {
   if (!isSort(c.sort)) return fileOrderBy(DEFAULT_SORT);
   const dir = c.order === "asc" ? "ASC" : "DESC";
-  const nullsLast = c.sort === "accessed" ? "last_viewed_at IS NULL, " : "";
+  const nullsLast = c.sort === "viewed" ? "last_viewed_at IS NULL, " : "";
   return `${nullsLast}${SORT_SQL[c.sort]} ${dir}, name`;
 }
 
