@@ -37,16 +37,23 @@ export function publicFileUrls(env: Env, name: string): string[] {
 export const publicFilePrefix = (env: Env, name: string): string =>
   `${env.FILES_BASE_URL.replace(/^https?:\/\//, "")}/${encodeURIComponent(name)}`;
 
+/** One JSON line per target that did not purge. Only the target and the cause: never the token or headers. */
+const logFailure = (target: string, cause: { status: number } | { error: string }) =>
+  console.error(JSON.stringify({ event: "purge_failed", target, ...cause }));
+
 /**
  * Purges URLs and prefixes, one API call per zone and kind (the API takes one kind per request).
- * True only if every call succeeded. Never throws.
+ * True only if every call succeeded. Never throws; every failed target is logged.
  */
 export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
   const calls = new Map<string, { zone: string; kind: Kind; items: string[] }>();
   for (const target of targets) {
     const parsed = parseTarget(target);
     const zone = parsed && zoneFor(env, parsed.host);
-    if (!parsed || !zone) return false;
+    if (!parsed || !zone) {
+      logFailure(target, { error: "no_zone" });
+      return false;
+    }
     const key = `${zone}:${parsed.kind}`;
     const call = calls.get(key) ?? { zone, kind: parsed.kind, items: [] };
     call.items.push(target);
@@ -61,9 +68,13 @@ export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof f
         body: JSON.stringify({ [kind]: items }),
       });
       const body = (await res.json().catch(() => null)) as { success?: boolean } | null;
-      if (!res.ok || body?.success !== true) allOk = false;
-    } catch {
+      if (!res.ok || body?.success !== true) {
+        allOk = false;
+        for (const t of items) logFailure(t, { status: res.status });
+      }
+    } catch (e) {
       allOk = false;
+      for (const t of items) logFailure(t, { error: String(e) });
     }
   }
   return allOk;

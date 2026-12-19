@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteFile } from "../src/lib/deleteFile";
 import { publicFileUrls, purgeUrls } from "../src/lib/purge";
 import { call, fileRow, resetDb, seedFile, ZIPLINE_HASH } from "./helpers";
@@ -17,6 +17,7 @@ const NVLD_ZONE = "f3b5a69975691ca2f049061c94a5c0ac";
 const MP_ZONE = "51a3802ed3eea2e77a1ab5f37c298b70";
 
 beforeEach(resetDb);
+afterEach(() => vi.restoreAllMocks());
 
 describe("purgeUrls", () => {
   it("posts the exact URL and token to the right zone", async () => {
@@ -53,6 +54,40 @@ describe("purgeUrls", () => {
     expect(await purgeUrls(env, ["https://files.nvld.dev/a"], fakeFetch(200, false).impl)).toBe(false);
     expect(await purgeUrls(env, ["https://files.nvld.dev/a"], (async () => { throw new Error("net"); }) as typeof fetch)).toBe(false);
     expect(await purgeUrls(env, ["https://unknown.example/a"], fakeFetch().impl)).toBe(false);
+  });
+});
+
+describe("purge failure logs", () => {
+  const logged = () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    return () => spy.mock.calls.map((c) => String(c[0]));
+  };
+
+  it("logs each failed target with its URL and the status, never the token", async () => {
+    const lines = logged();
+    await purgeUrls(env, ["https://files.nvld.dev/A.png", "files.nvld.dev/A.png"], fakeFetch(500).impl);
+    const out = lines();
+    expect(out.map((l) => JSON.parse(l))).toEqual([
+      { event: "purge_failed", target: "https://files.nvld.dev/A.png", status: 500 },
+      { event: "purge_failed", target: "files.nvld.dev/A.png", status: 500 },
+    ]);
+    expect(out.join("\n")).not.toContain("test-purge");
+  });
+
+  it("logs network errors and targets outside the configured zones", async () => {
+    const lines = logged();
+    await purgeUrls(env, ["https://files.nvld.dev/B.png"], (async () => { throw new Error("net down"); }) as typeof fetch);
+    await purgeUrls(env, ["https://unknown.example/C.png"], fakeFetch().impl);
+    expect(lines().map((l) => JSON.parse(l))).toEqual([
+      { event: "purge_failed", target: "https://files.nvld.dev/B.png", error: "Error: net down" },
+      { event: "purge_failed", target: "https://unknown.example/C.png", error: "no_zone" },
+    ]);
+  });
+
+  it("logs nothing when the purge works", async () => {
+    const lines = logged();
+    expect(await purgeUrls(env, ["https://files.nvld.dev/A.png"], fakeFetch().impl)).toBe(true);
+    expect(lines()).toEqual([]);
   });
 });
 
