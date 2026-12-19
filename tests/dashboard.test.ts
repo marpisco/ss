@@ -42,6 +42,13 @@ describe("access", () => {
     expect(await fileRow("A.png")).not.toBeNull();
   });
 
+  it("a broken percent-encoding in a file path is a 404, not a 500", async () => {
+    for (const p of ["/dashboard/files/%E0%A4%A", "/dashboard/files/%E0%A4%A/content", "/dashboard/files/%/delete"]) {
+      const r = p.endsWith("/delete") ? await post(p) : await get(p);
+      expect(r.status, p).toBe(404);
+    }
+  });
+
   it("every dashboard response is private, no-store", async () => {
     expect((await get("/dashboard")).headers.get("cache-control")).toBe("private, no-store");
   });

@@ -23,6 +23,14 @@ const VANITY = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PASSWORD_LENGTH = 1024;
 const MAX_VIEW_LIMIT = 1_000_000_000;
 
+function decodeName(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null; // broken percent-encoding
+  }
+}
+
 const notFound = (env: Env) => errorPage(env, 404, "not found", "There is nothing at this address.");
 const back = (to: string) => redirect(to, 303, { "cache-control": NO_STORE });
 
@@ -183,7 +191,10 @@ export async function handleDashboard(path: string, request: Request, env: Env):
 
   if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
   const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/make-private|\/make-public)?$/.exec(path);
-  if (files) return fileRoutes(decodeURIComponent(files[1]!), files[2] ?? "", request, session, env);
+  if (files) {
+    const name = decodeName(files[1]!);
+    return name === null ? notFound(env) : fileRoutes(name, files[2] ?? "", request, session, env);
+  }
   const links = /^\/dashboard\/links(\/.*)?$/.exec(path);
   if (links) return linkRoutes(links[1] ?? "", request, session, env);
   const tokens = /^\/dashboard\/tokens(\/.*)?$/.exec(path);
