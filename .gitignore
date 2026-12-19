@@ -1,0 +1,6 @@
+node_modules
+.dev.vars
+.wrangler
+dist
+public/_design
+dev/out

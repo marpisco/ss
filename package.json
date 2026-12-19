@@ -1,0 +1,28 @@
+{
+  "name": "ss",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "design:copy": "bun scripts/copy-design.ts",
+    "build": "bun run design:copy && wrangler deploy --dry-run --outdir dist",
+    "types": "wrangler types --strict-vars=false",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler d1 migrations apply ss --remote && wrangler deploy",
+    "dev": "bun run design:copy && wrangler dev"
+  },
+  "dependencies": {
+    "@marpisco/design": "github:marpisco/design#v0.1.0",
+    "hash-wasm": "^4.13.0",
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "typescript": "^7.1.2",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.176.0"
+  }
+}

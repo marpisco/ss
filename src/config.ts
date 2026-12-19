@@ -1,0 +1,16 @@
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+export const NAME_LENGTH = 6;
+export const NAME_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+export const NAME_RETRIES = 5;
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
+export const PENDING_UPLOAD_MAX_AGE_MS = 60 * 60 * 1000;
+export const REQUIRED_GROUP = "ss";
+export const SESSION_COOKIE = "__Host-ss_session";
+export const PAGE_SIZE = 50;
+export const TEXT_PREVIEW_BYTES = 65536;
+export const MAX_DESTINATION_LENGTH = 2048;
+export const CRON_BATCH = 100;
+export const TOKEN_PREFIX = "ssu_";
+export const UNLOCK_COOKIE_TTL_S = 60 * 60;
+export const PUBLIC_FILE_CACHE_CONTROL = "public, max-age=86400";

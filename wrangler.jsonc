@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ss",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-19",
+  "limits": { "cpu_ms": 200 },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "triggers": { "crons": ["0 * * * *"] },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/_design/*", "!/ss.css"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ss",
+      "database_id": "1fbc3bd8-984e-4d57-bd85-f059cb7b4706",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "ss-files" },
+    { "binding": "PRIVATE", "bucket_name": "ss-private" }
+  ],
+  "ratelimits": [
+    {
+      "name": "PASSWORD_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 5, "period": 60 }
+    }
+  ],
+  "vars": {
+    "PUBLIC_BASE_URL": "https://ss.nvld.dev",
+    "FILES_BASE_URL": "https://files.nvld.dev",
+    "CDN_HOST": "cdn.marcopisco.com",
+    "OIDC_ISSUER": "https://auth.marcopisco.com",
+    "OIDC_CLIENT_ID": "ss",
+    "OIDC_REDIRECT_URI": "https://ss.nvld.dev/auth/callback",
+    "PURGE_ZONE_IDS": "f3b5a69975691ca2f049061c94a5c0ac,51a3802ed3eea2e77a1ab5f37c298b70"
+  }
+}
