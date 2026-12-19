@@ -17,7 +17,7 @@ TypeScript, D1, two R2 buckets, static assets, an hourly Cron Trigger. Look from
 
 [![CI](https://github.com/marpisco/ss/actions/workflows/ci.yml/badge.svg)](https://github.com/marpisco/ss/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/github/license/marpisco/ss)](LICENSE)
-[![Live](https://img.shields.io/badge/live-ss.nvld.dev-7ee787)](https://ss.nvld.dev)
+[![Live](https://img.shields.io/badge/live-ss.nvld.dev-7ee787)](https://ss.nvld.dev)<br>
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/marpisco/ss)
 
 ## Run locally
