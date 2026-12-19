@@ -16,6 +16,7 @@ export default defineConfig(async () => {
             OIDC_ISSUER: "https://auth.marcopisco.com",
             OIDC_REDIRECT_URI: "https://ss.nvld.dev/auth/callback",
             OIDC_CLIENT_SECRET: "test-client-secret",
+            UNLOCK_SECRET: "test-unlock-secret",
             PURGE_TOKEN: "test-purge",
           },
         },

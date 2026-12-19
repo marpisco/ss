@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { makeViewGrant } from "../src/lib/unlock";
+import { makeUnlockCookie, makeViewGrant } from "../src/lib/unlock";
 import { call, fileRow, linkRow, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
 
 const SS = "https://ss.nvld.dev";
@@ -394,6 +394,18 @@ describe("protected files", () => {
     expect((await call(`${SS}/view/Exp1.png/file`, { headers: { cookie: stale }, redirect: "manual" })).status).toBe(303);
     const fresh = (await makeViewGrant(env, target, Date.now())).split(";")[0]!;
     expect((await call(`${SS}/view/Exp1.png/file`, { headers: { cookie: fresh } })).status).toBe(200);
+  });
+
+  it("unlock cookies and grants are signed with UNLOCK_SECRET, nothing else", async () => {
+    await seedFile({ name: "Us1.png", passwordHash: ZIPLINE_HASH });
+    const target = { kind: "f", key: "Us1.png", passwordHash: ZIPLINE_HASH } as const;
+    // an own property on a child object: assigning through the env proxy would change the real binding
+    const otherSecret = Object.create(env, { UNLOCK_SECRET: { value: "not-the-unlock-secret" } }) as Env;
+    expect(env.UNLOCK_SECRET).not.toBe(otherSecret.UNLOCK_SECRET);
+    const grant = (await makeViewGrant(otherSecret, target, Date.now())).split(";")[0]!;
+    expect((await call(`${SS}/view/Us1.png/file`, { headers: { cookie: grant }, redirect: "manual" })).status).toBe(303);
+    const unlock = (await makeUnlockCookie(otherSecret, target, Date.now())).split(";")[0]!;
+    expect(await (await call(`${SS}/view/Us1.png`, { headers: { cookie: unlock } })).text()).toContain('type="password"');
   });
 
   it("/file is refused once views exceed max_views, even with a valid grant", async () => {

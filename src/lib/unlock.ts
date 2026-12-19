@@ -18,7 +18,7 @@ const message = (t: UnlockTarget, exp: number) => `${t.kind}:${t.key}:${exp}:${t
 
 async function make(k: Kind, env: Env, t: UnlockTarget, now: number): Promise<string> {
   const exp = Math.floor(now / 1000) + k.ttl;
-  const sig = await hmacSign(env.OIDC_CLIENT_SECRET, k.purpose, message(t, exp));
+  const sig = await hmacSign(env.UNLOCK_SECRET, k.purpose, message(t, exp));
   return `${await cookieName(k, t)}=${exp}.${sig}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${k.ttl}`;
 }
 
@@ -32,7 +32,7 @@ async function has(k: Kind, request: Request, env: Env, t: UnlockTarget, now: nu
   const [expText, sig] = raw.slice(name.length + 1).split(".");
   const exp = Number(expText);
   if (!sig || !Number.isInteger(exp) || exp * 1000 <= now) return false;
-  return timingSafeEqual(sig, await hmacSign(env.OIDC_CLIENT_SECRET, k.purpose, message(t, exp)));
+  return timingSafeEqual(sig, await hmacSign(env.UNLOCK_SECRET, k.purpose, message(t, exp)));
 }
 
 export const makeUnlockCookie = (env: Env, t: UnlockTarget, now: number) => make(UNLOCK, env, t, now);

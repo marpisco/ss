@@ -37,7 +37,7 @@ async function hmacKey(secret: string, purpose: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", derived, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-/** HMAC-SHA256 (base64url) with a key derived from `secret` and `purpose`, so no extra secret is needed. */
+/** HMAC-SHA256 (base64url) with a key derived from `secret` and `purpose`, so one secret can sign several kinds. */
 export async function hmacSign(secret: string, purpose: string, message: string): Promise<string> {
   const key = await hmacKey(secret, purpose);
   return toBase64Url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(message))));
