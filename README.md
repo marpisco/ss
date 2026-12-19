@@ -50,6 +50,9 @@ bun scripts/import-zipline.ts --export <dir> --owner <authUserId> [--remote] [--
 
 Reads `files.json`, `urls.json` and `files/<name>` from the export, checks every sha256, uploads to R2 and writes D1 rows.
 Expired files are skipped; password or view-limited files go to `ss-private` with their argon2 hash. Safe to re-run.
+Rows are rejected and listed in the report when a link code or vanity is not routable or collides, or a password hash
+is not argon2 within m <= 65536, t <= 10, p <= 4. Every uploaded object is read back and its sha256 compared; a
+mismatch gets no row and the run exits non-zero.
 
 ## Licence
 
