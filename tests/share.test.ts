@@ -78,6 +78,22 @@ describe("/go", () => {
     expect((await call(`${SS}/go/lim222`, { redirect: "manual" })).status).toBe(404);
   });
 
+  it("HEAD on a view-limited link never gives the destination and counts nothing", async () => {
+    await seedLink({ code: "lim333", maxViews: 1 });
+    await seedLink({ code: "lim444", maxViews: 1, views: 1 });
+    const fresh = await call(`${SS}/go/lim333`, { method: "HEAD", redirect: "manual" });
+    expect(fresh.status).toBe(405);
+    expect(fresh.headers.get("location")).toBeNull();
+    expect(fresh.headers.get("allow")).toBe("GET, POST");
+    const usedUp = await call(`${SS}/go/lim444`, { method: "HEAD", redirect: "manual" });
+    expect(usedUp.status).toBe(404);
+    expect(usedUp.headers.get("location")).toBeNull();
+    expect((await linkRow("lim333"))?.views).toBe(0);
+    expect((await linkRow("lim444"))?.views).toBe(1);
+    // GET still works once for the fresh one
+    expect((await call(`${SS}/go/lim333`, { redirect: "manual" })).status).toBe(302);
+  });
+
   it("a password link shows the form, then redirects after the right password", async () => {
     await seedLink({ code: "pw1234", passwordHash: ZIPLINE_HASH });
     const form = await call(`${SS}/go/pw1234`, { redirect: "manual" });

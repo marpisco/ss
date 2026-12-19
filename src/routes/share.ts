@@ -79,6 +79,11 @@ async function handleGo(code: string, request: Request, env: Env, ctx: Execution
   if (link.passwordHash && !(await hasUnlock(request, env, target, Date.now()))) {
     return passwordPage(env, { action: `/go/${code}`, subject: "this link" });
   }
+  if (link.maxViews !== null && request.method === "HEAD") {
+    // A HEAD must neither spend a view nor hand out the destination for free.
+    if (link.views >= link.maxViews) return notFound(env);
+    return new Response(null, { status: 405, headers: { allow: "GET, POST", "cache-control": "no-store" } });
+  }
   if (link.private) {
     if (request.method !== "HEAD" && !(await consumeLinkView(env.DB, link.id))) return notFound(env);
   } else if (request.method !== "HEAD") {
