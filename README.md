@@ -1,0 +1,53 @@
+# ss
+
+A private, ShareX-compatible screenshot host on Cloudflare Workers. It replaces Zipline.
+
+- `ss.nvld.dev`: view pages, redirects, uploads, dashboard (sign-in through `auth`, group `ss`).
+- `cdn.marcopisco.com`: the same Worker, share paths only (`/u /view /raw /r /go /api/upload`).
+- `files.nvld.dev`: the public R2 bucket `ss-files`, served by Cloudflare with no Worker.
+- Files with a password or a view limit live in `ss-private` and are only streamed by the Worker.
+
+TypeScript, D1, two R2 buckets, static assets, an hourly Cron Trigger. Look from `@marpisco/design`.
+
+## Run locally
+
+```
+bun install
+cp .dev.vars.example .dev.vars   # fill in throwaway values
+bun run dev
+```
+
+`bun run dev/dev-server.ts` starts a fake OIDC issuer for the sign-in flow; `bun dev/seed.ts` seeds local D1 and R2.
+Windows reserves some ports (8787, 8799): pass `--port` to `wrangler dev`.
+
+## Tests
+
+```
+bun run typecheck
+bun run test          # vitest in workerd with real D1 and R2 semantics
+```
+
+## Configuration
+
+Vars (in `wrangler.jsonc`, not secret): `PUBLIC_BASE_URL`, `FILES_BASE_URL`, `CDN_HOST`, `OIDC_ISSUER`,
+`OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI`, `PURGE_ZONES` (`host-suffix=zoneId,...`).
+Secrets (Worker secrets, `.dev.vars` locally): `OIDC_CLIENT_SECRET`, `PURGE_TOKEN` (Cache Purge on both zones).
+Bindings: `DB`, `FILES`, `PRIVATE`, `ASSETS`, `PASSWORD_LIMITER` (Rate Limiting).
+
+## Deploy (Workers Builds)
+
+Build command `bun install && bun run build`, deploy command `bun run deploy`, root `/`.
+Custom-domain routes are added to `wrangler.jsonc` at cut-over.
+
+## Import from Zipline
+
+```
+bun scripts/import-zipline.ts --export <dir> --owner <authUserId> [--remote] [--dry-run]
+```
+
+Reads `files.json`, `urls.json` and `files/<name>` from the export, checks every sha256, uploads to R2 and writes D1 rows.
+Expired files are skipped; password or view-limited files go to `ss-private` with their argon2 hash. Safe to re-run.
+
+## Licence
+
+GPL-3.0.
