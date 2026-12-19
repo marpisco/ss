@@ -6,13 +6,16 @@
   // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
   "workers_dev": false,
   "preview_urls": false,
-  // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, whose apex is a GitHub Pages
-  // site, so only these three paths reach the Worker. Every other nvld.dev path is the ss-files R2 bucket (its custom domain).
+  // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, so only the three share paths and
+  // the page assets (ss.css, _design, served as static assets) reach the Worker. Every other nvld.dev path is the ss-files
+  // R2 bucket (its custom domain).
   "routes": [
     { "pattern": "ss.nvld.dev", "custom_domain": true },
     { "pattern": "nvld.dev/u/*", "zone_name": "nvld.dev" },
     { "pattern": "nvld.dev/view/*", "zone_name": "nvld.dev" },
-    { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" }
+    { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" },
+    { "pattern": "nvld.dev/ss.css", "zone_name": "nvld.dev" },
+    { "pattern": "nvld.dev/_design/*", "zone_name": "nvld.dev" }
   ],
   "limits": { "cpu_ms": 1000 },
   "observability": { "enabled": true, "traces": { "enabled": true } },

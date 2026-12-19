@@ -1,17 +1,31 @@
 import { describe, expect, it } from "vitest";
 import raw from "../wrangler.jsonc?raw";
+import headers from "../public/_headers?raw";
 
 // wrangler.jsonc only has whole-line comments, so dropping them leaves plain JSON
 const config = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, "")) as Record<string, unknown>;
 
 describe("wrangler.jsonc", () => {
-  it("routes the app custom domain plus only the three share paths on the nvld.dev apex", () => {
+  it("routes the app custom domain plus only the share paths and the page assets on the nvld.dev apex", () => {
     expect(config.routes).toEqual([
       { pattern: "ss.nvld.dev", custom_domain: true },
       { pattern: "nvld.dev/u/*", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/view/*", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/go/*", zone_name: "nvld.dev" },
+      { pattern: "nvld.dev/ss.css", zone_name: "nvld.dev" },
+      { pattern: "nvld.dev/_design/*", zone_name: "nvld.dev" },
     ]);
+  });
+
+  it("serves the page assets as static assets, without running the Worker", () => {
+    const assets = config.assets as { run_worker_first: string[] };
+    expect(assets.run_worker_first).toEqual(["/*", "!/_design/*", "!/ss.css"]);
+  });
+
+  it("caches the versioned design forever and revalidates ss.css after a short time", () => {
+    const rules = headers.replace(/\r\n/g, "\n").split(/\n(?=\S)/).map((block) => block.trim());
+    expect(rules).toContain("/_design/*\n  Cache-Control: public, max-age=31536000, immutable");
+    expect(rules).toContain("/ss.css\n  Cache-Control: public, max-age=300");
   });
 
   it("has no trace of the retired cdn host", () => {

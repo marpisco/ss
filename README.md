@@ -4,8 +4,9 @@ A private, ShareX-compatible screenshot host on Cloudflare Workers. It replaces 
 
 - `ss.nvld.dev`: dashboard, uploads (`/api/upload`, `/api/user/urls`), sign-in through `auth` (group `ss`). Old share paths
   (`/u /view /go`) answer 301 to `nvld.dev`; `/raw` and `/r` 301 to the file itself.
-- `nvld.dev/u/*`, `nvld.dev/view/*`, `nvld.dev/go/*`: the share links, served by the same Worker (zone routes). Nothing else on
-  `nvld.dev` reaches the Worker.
+- `nvld.dev/u/*`, `nvld.dev/view/*`, `nvld.dev/go/*`: the share links, served by the same Worker (zone routes).
+  `nvld.dev/ss.css` and `nvld.dev/_design/*` are zone routes too, answered by the Worker's static assets (the share pages'
+  styles and fonts). Nothing else on `nvld.dev` reaches the Worker.
 - `nvld.dev/<name>`: the public R2 bucket `ss-files` (its custom domain), served by Cloudflare with no Worker. `/` redirects to
   marcopisco.com by a zone rule.
 - Files with a password or a view limit live in `ss-private` and are only streamed by the Worker.
