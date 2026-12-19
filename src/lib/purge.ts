@@ -1,8 +1,25 @@
 import { addPendingPurge } from "../db/sessions";
 
+/**
+ * A purge target is either a full URL (purge by URL, `files`) or a scheme-less `host/path` prefix
+ * (purge by prefix, `prefixes`). Both kinds are queued in pending_purges as plain strings.
+ */
+type Kind = "files" | "prefixes";
+
+function parseTarget(target: string): { host: string; kind: Kind } | null {
+  if (/^https?:\/\//.test(target)) {
+    try {
+      return { host: new URL(target).hostname, kind: "files" };
+    } catch {
+      return null;
+    }
+  }
+  const host = target.split("/")[0];
+  return host ? { host, kind: "prefixes" } : null;
+}
+
 /** `PURGE_ZONES` is "host-suffix=zoneId,host-suffix=zoneId". */
-function zoneFor(env: Env, url: string): string | null {
-  const host = new URL(url).hostname;
+function zoneFor(env: Env, host: string): string | null {
   for (const part of env.PURGE_ZONES.split(",")) {
     const [suffix, id] = part.split("=");
     if (suffix && id && (host === suffix || host.endsWith(`.${suffix}`))) return id;
@@ -16,21 +33,32 @@ export function publicFileUrls(env: Env, name: string): string[] {
   return [`${env.FILES_BASE_URL}/${n}`, `${env.PUBLIC_BASE_URL}/view/${n}`, `https://${env.CDN_HOST}/view/${n}`];
 }
 
-/** Purges by URL, one API call per zone. True only if every call succeeded. Never throws. */
-export async function purgeUrls(env: Env, urls: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
-  const byZone = new Map<string, string[]>();
-  for (const url of urls) {
-    const zone = zoneFor(env, url);
-    if (!zone) return false;
-    byZone.set(zone, [...(byZone.get(zone) ?? []), url]);
+/** The bytes on files.nvld.dev by prefix: purge by URL misses `?query` variants of the same object. */
+export const publicFilePrefix = (env: Env, name: string): string =>
+  `${env.FILES_BASE_URL.replace(/^https?:\/\//, "")}/${encodeURIComponent(name)}`;
+
+/**
+ * Purges URLs and prefixes, one API call per zone and kind (the API takes one kind per request).
+ * True only if every call succeeded. Never throws.
+ */
+export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const calls = new Map<string, { zone: string; kind: Kind; items: string[] }>();
+  for (const target of targets) {
+    const parsed = parseTarget(target);
+    const zone = parsed && zoneFor(env, parsed.host);
+    if (!parsed || !zone) return false;
+    const key = `${zone}:${parsed.kind}`;
+    const call = calls.get(key) ?? { zone, kind: parsed.kind, items: [] };
+    call.items.push(target);
+    calls.set(key, call);
   }
   let allOk = true;
-  for (const [zone, files] of byZone) {
+  for (const { zone, kind, items } of calls.values()) {
     try {
       const res = await fetchImpl(`https://api.cloudflare.com/client/v4/zones/${zone}/purge_cache`, {
         method: "POST",
         headers: { authorization: `Bearer ${env.PURGE_TOKEN}`, "content-type": "application/json" },
-        body: JSON.stringify({ files }),
+        body: JSON.stringify({ [kind]: items }),
       });
       const body = (await res.json().catch(() => null)) as { success?: boolean } | null;
       if (!res.ok || body?.success !== true) allOk = false;
@@ -42,13 +70,15 @@ export async function purgeUrls(env: Env, urls: string[], fetchImpl: typeof fetc
 }
 
 /**
- * Drops the view pages from this data centre's Cache API, purges every cached URL of a public file,
- * and queues the URLs for the hourly job when the purge fails (the caller's work still succeeds).
+ * Drops the view pages from this data centre's Cache API, purges every cached URL of a public file
+ * (plus the files.nvld.dev prefix), and queues them for the hourly job when the purge fails
+ * (the caller's work still succeeds).
  */
 export async function purgeFileCaches(env: Env, name: string, now: number, fetchImpl: typeof fetch = fetch): Promise<void> {
   const urls = publicFileUrls(env, name);
   for (const u of urls.slice(1)) await caches.default.delete(new Request(u));
-  if (!(await purgeUrls(env, urls, fetchImpl))) {
-    for (const u of urls) await addPendingPurge(env.DB, u, now);
+  const targets = [...urls, publicFilePrefix(env, name)];
+  if (!(await purgeUrls(env, targets, fetchImpl))) {
+    for (const t of targets) await addPendingPurge(env.DB, t, now);
   }
 }

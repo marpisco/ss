@@ -5,7 +5,7 @@ import { runScheduled } from "../src/cron";
 import { fileRow, resetDb, seedFile } from "./helpers";
 
 const NOW = 10_000_000;
-type Call = { url: string; files: string[] };
+type Call = { url: string; files: string[]; prefixes: string[] };
 let calls: Call[];
 let failPurge: boolean;
 
@@ -16,7 +16,7 @@ beforeEach(async () => {
   failPurge = false;
   vi.restoreAllMocks();
   vi.spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({ url: String(input), files: JSON.parse(String(init?.body)).files });
+    calls.push({ url: String(input), files: JSON.parse(String(init?.body)).files ?? [], prefixes: JSON.parse(String(init?.body)).prefixes ?? [] });
     return new Response(JSON.stringify({ success: !failPurge }), { status: failPurge ? 500 : 200 });
   }) as typeof fetch);
 });
@@ -54,6 +54,12 @@ describe("runScheduled", () => {
     failPurge = false;
     expect((await runScheduled(env, NOW)).purged).toBe(1);
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM pending_purges").first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it("retries a queued prefix purge as a prefix purge", async () => {
+    await addPendingPurge(env.DB, "files.nvld.dev/A.png", 1);
+    expect((await runScheduled(env, NOW)).purged).toBe(1);
+    expect(calls).toEqual([expect.objectContaining({ files: [], prefixes: ["files.nvld.dev/A.png"] })]);
   });
 
   it("one failing delete does not stop the others", async () => {

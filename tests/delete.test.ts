@@ -30,6 +30,16 @@ describe("purgeUrls", () => {
     expect(f.calls[0]!.body).toEqual({ files: ["https://files.nvld.dev/Fjwdsg.png"] });
   });
 
+  it("sends a scheme-less target as a prefix purge, in its own call", async () => {
+    const f = fakeFetch();
+    expect(await purgeUrls(env, ["https://files.nvld.dev/A.png", "files.nvld.dev/A.png"], f.impl)).toBe(true);
+    expect(f.calls.map((c) => c.body)).toEqual([
+      { files: ["https://files.nvld.dev/A.png"] },
+      { prefixes: ["files.nvld.dev/A.png"] },
+    ]);
+    expect(f.calls.every((c) => c.url === `https://api.cloudflare.com/client/v4/zones/${NVLD_ZONE}/purge_cache`)).toBe(true);
+  });
+
   it("splits URLs by zone: one call per zone", async () => {
     const f = fakeFetch();
     await purgeUrls(env, publicFileUrls(env, "A.png"), f.impl);
@@ -53,8 +63,18 @@ describe("deleteFile", () => {
     expect(await deleteFile(env, "Fjwdsg.png", 5000, f.impl)).toBe("deleted");
     expect(await env.FILES.head("Fjwdsg.png")).toBeNull();
     expect(await fileRow("Fjwdsg.png")).toBeNull();
-    const purged = f.calls.flatMap((c) => (c.body as { files: string[] }).files).sort();
+    const purged = f.calls.flatMap((c) => (c.body as { files?: string[] }).files ?? []).sort();
     expect(purged).toEqual(["https://cdn.marcopisco.com/view/Fjwdsg.png", "https://files.nvld.dev/Fjwdsg.png", "https://ss.nvld.dev/view/Fjwdsg.png"]);
+  });
+
+  it("also purges files.nvld.dev/<name> by prefix, so ?query variants of the bytes go too", async () => {
+    await seedFile({ name: "Fjwdsg.png" });
+    const f = fakeFetch();
+    await deleteFile(env, "Fjwdsg.png", 5000, f.impl);
+    const prefixCalls = f.calls.filter((c) => "prefixes" in (c.body as object));
+    expect(prefixCalls).toHaveLength(1);
+    expect(prefixCalls[0]!.url).toContain(NVLD_ZONE);
+    expect(prefixCalls[0]!.body).toEqual({ prefixes: ["files.nvld.dev/Fjwdsg.png"] });
   });
 
   it("a protected file is removed from ss-private and nothing is purged", async () => {
@@ -69,7 +89,9 @@ describe("deleteFile", () => {
     await seedFile({ name: "Fjwdsg.png" });
     expect(await deleteFile(env, "Fjwdsg.png", 5000, fakeFetch(500).impl)).toBe("deleted");
     const q = await env.DB.prepare("SELECT url FROM pending_purges ORDER BY url").all<{ url: string }>();
-    expect(q.results.map((r) => r.url)).toEqual(["https://cdn.marcopisco.com/view/Fjwdsg.png", "https://files.nvld.dev/Fjwdsg.png", "https://ss.nvld.dev/view/Fjwdsg.png"]);
+    expect(q.results.map((r) => r.url)).toEqual([
+      "files.nvld.dev/Fjwdsg.png", "https://cdn.marcopisco.com/view/Fjwdsg.png", "https://files.nvld.dev/Fjwdsg.png", "https://ss.nvld.dev/view/Fjwdsg.png",
+    ]);
   });
 
   it("a missing name returns missing and calls nothing", async () => {

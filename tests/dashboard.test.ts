@@ -5,7 +5,7 @@ import { call, fileRow, linkRow, OWNER, resetDb, seedFile, seedLink, signIn, ZIP
 
 const SS = "https://ss.nvld.dev";
 let session: { cookie: string; csrf: string };
-let purgeCalls: { url: string; body: { files: string[] } }[];
+let purgeCalls: { url: string; body: { files?: string[]; prefixes?: string[] } }[];
 
 const get = (path: string, headers: Record<string, string> = {}) => call(`${SS}${path}`, { headers: { cookie: session.cookie, ...headers }, redirect: "manual" });
 const post = (path: string, fields: Record<string, string> = {}, o: { csrf?: string | null; cookie?: string } = {}) => {
@@ -82,7 +82,7 @@ describe("files", () => {
     expect(ok.headers.get("location")).toBe("/dashboard");
     expect(await fileRow("A.png")).toBeNull();
     expect(await env.FILES.head("A.png")).toBeNull();
-    expect(purgeCalls.flatMap((c) => c.body.files)).toContain("https://files.nvld.dev/A.png");
+    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://files.nvld.dev/A.png");
   });
 
   it("another owner's file cannot be opened, deleted or protected", async () => {
@@ -125,7 +125,7 @@ describe("protection from the dashboard", () => {
     expect(row.private).toBe(1);
     expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
     expect(await verifyPassword("hunter2", String(row.password_hash))).toBe(true);
-    expect(purgeCalls.flatMap((c) => c.body.files)).toContain("https://files.nvld.dev/A.png");
+    expect(purgeCalls.flatMap((c) => c.body.files ?? [])).toContain("https://files.nvld.dev/A.png");
     expect((await call(`${SS}/raw/A.png`, { redirect: "manual" })).status).toBe(404);
   });
 
@@ -191,7 +191,7 @@ describe("make private and make public", () => {
     expect(row.private).toBe(1);
     expect(String(row.password_hash)).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
     expect(await verifyPassword("hunter2", String(row.password_hash))).toBe(true);
-    expect(purgeCalls.flatMap((c) => c.body.files).sort()).toEqual([
+    expect(purgeCalls.flatMap((c) => c.body.files ?? []).sort()).toEqual([
       "https://cdn.marcopisco.com/view/A.png", "https://files.nvld.dev/A.png", "https://ss.nvld.dev/view/A.png",
     ]);
   });
