@@ -5,6 +5,7 @@ import urls from "./fixtures/export/urls.json";
 import { planImport, type ExportFile, type ExportUrl } from "../src/import/plan";
 import { sqlString, toSql } from "../src/import/sql";
 import { parseArgs } from "../src/import/args";
+import { readBackMismatches } from "../src/import/verify";
 import { call, resetDb } from "./helpers";
 
 const NOW = Date.parse("2026-12-19T12:00:00Z");
@@ -179,6 +180,27 @@ describe("toSql", () => {
     expect(go.status).toBe(302);
     expect(go.headers.get("location")).toContain("example.com");
     expect(go.headers.get("location")).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe("readBackMismatches", () => {
+  it("reports objects that read back missing or with another sha256, and nothing for good ones", () => {
+    const expected = [
+      { bucket: "ss-files", name: "Good1.png", sha256: "aa" },
+      { bucket: "ss-private", name: "Gone1.png", sha256: "bb" },
+      { bucket: "ss-files", name: "Bad1.png", sha256: "cc" },
+    ];
+    const stored: Record<string, string | null> = { "ss-files/Good1.png": "aa", "ss-private/Gone1.png": null, "ss-files/Bad1.png": "dd" };
+    const reads: string[] = [];
+    const out = readBackMismatches(expected, (bucket, name) => {
+      reads.push(`${bucket}/${name}`);
+      return stored[`${bucket}/${name}`] ?? null;
+    });
+    expect(reads).toEqual(["ss-files/Good1.png", "ss-private/Gone1.png", "ss-files/Bad1.png"]);
+    expect(out).toEqual([
+      { bucket: "ss-private", name: "Gone1.png", reason: "missing" },
+      { bucket: "ss-files", name: "Bad1.png", reason: "sha256_mismatch" },
+    ]);
   });
 });
 
