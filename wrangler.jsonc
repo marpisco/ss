@@ -37,6 +37,6 @@
     "OIDC_ISSUER": "https://auth.marcopisco.com",
     "OIDC_CLIENT_ID": "ss",
     "OIDC_REDIRECT_URI": "https://ss.nvld.dev/auth/callback",
-    "PURGE_ZONE_IDS": "f3b5a69975691ca2f049061c94a5c0ac,51a3802ed3eea2e77a1ab5f37c298b70"
+    "PURGE_ZONES": "nvld.dev=f3b5a69975691ca2f049061c94a5c0ac,marcopisco.com=51a3802ed3eea2e77a1ab5f37c298b70"
   }
 }
