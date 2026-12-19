@@ -9,7 +9,8 @@ configuration and the Zipline import.
 ## Commands
 
 - `bun install --frozen-lockfile`, then `bun run design:copy` (copies `@marpisco/design` into `public/_design/`).
-- `bun run typecheck` (worker + scripts), `bunx vitest run` (workerd with real D1 and R2), `bunx wrangler deploy --dry-run`.
+- `bun run typecheck` (worker + scripts), `bunx vitest run` (workerd with real D1 and R2), `bunx wrangler deploy --dry-run`
+  and `bunx wrangler deploy --dry-run --env production`.
 - `bun run dev` (needs `.dev.vars`, see `.dev.vars.example`).
 
 ## Layout
@@ -20,8 +21,14 @@ configuration and the Zipline import.
 
 ## Rules
 
-- Deploys: pushing to `main` deploys production through Cloudflare Workers Builds. Run typecheck, tests and the
-  dry run first. There is no deploy workflow in GitHub Actions on purpose.
+- Deploys: pushing to `main` deploys production through Cloudflare Workers Builds, with `--env production` on the
+  migration and deploy commands. Run typecheck, tests and both dry runs first. There is no deploy workflow in GitHub
+  Actions on purpose.
+- `wrangler.jsonc`: the top level is the generic template (no routes, no resource IDs, empty vars) that the Deploy
+  button uses; the live instance is `env.production`. Bindings, vars and routes are not inherited, so a binding added at
+  the top level must be added to `env.production` too.
+- URL moves (old hosts, old paths) are Cloudflare redirect rules, never Worker code. README stays generic: no instance
+  URLs in its prose.
 - Caching: best cache rules per path; anything personal or password-protected is `no-store`.
 - Secrets (`OIDC_CLIENT_SECRET`, `PURGE_TOKEN`, `UNLOCK_SECRET`) live in Cloudflare or the git-ignored `.dev.vars`.
   Never commit them.
