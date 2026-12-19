@@ -1,0 +1,4 @@
+ss: a screenshot host
+
+hello from the dev fixtures
+$ echo "text preview"
