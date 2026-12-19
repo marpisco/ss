@@ -6,7 +6,8 @@ import { handleUpload } from "./routes/upload";
 import { handleShare } from "./routes/share";
 import { handleUnlock } from "./routes/unlock";
 import { PUBLIC_FILE_CACHE_CONTROL } from "./config";
-import { redirect } from "./lib/http";
+import { currentSession } from "./auth/session";
+import { NO_STORE, redirect } from "./lib/http";
 import { matchRoute } from "./router";
 import { rootPage } from "./views/root";
 import { errorPage } from "./views/errors";
@@ -47,7 +48,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     case "dashboard":
       return handleDashboard(r.path, request, env);
     case "root":
-      return rootPage(env);
+      return (await currentSession(request, env, Date.now()))
+        ? redirect("/dashboard", 302, { "cache-control": NO_STORE })
+        : rootPage(env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }

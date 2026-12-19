@@ -2,6 +2,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
+import { resetDb, signIn } from "./helpers";
 
 describe("smoke", () => {
   it("answers 404 for an unknown path on the ss host", async () => {
@@ -36,12 +37,27 @@ describe("global headers", () => {
 });
 
 describe("root page", () => {
-  it("shows a small landing page with a link to the dashboard, not a 404", async () => {
+  it("signed out: a small landing page with a sign-in link on the whoami line, no dashboard button", async () => {
     const res = await get("https://ss.nvld.dev/");
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('href="/dashboard"');
+    expect(html).toMatch(/<div class="d-section-cmd[^"]*">.*whoami.*<a [^>]*href="\/auth\/login"[^>]*>sign in<\/a><\/div>/);
+    expect(html).not.toContain('href="/dashboard"');
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("signed in: goes straight to the dashboard", async () => {
+    await resetDb();
+    const { cookie } = await signIn();
+    const res = await get("https://ss.nvld.dev/", { headers: { cookie }, redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/dashboard");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("an unknown session cookie still gets the landing page", async () => {
+    await resetDb();
+    const res = await get("https://ss.nvld.dev/", { headers: { cookie: "__Host-ss_session=nope" } });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('href="/auth/login"');
   });
   it("is not served on the share host", async () => {
     expect((await get("https://nvld.dev/")).status).toBe(404);

@@ -4,6 +4,8 @@
 .ss-preview pre { max-height: 480px; overflow: auto; margin: 0; padding: 16px; background: var(--surface); border: 1px solid var(--border); white-space: pre-wrap; word-break: break-word; }
 .ss-meta { color: var(--subtle); font-size: 14px; }
 .ss-meta span + span::before { content: " · "; color: var(--muted); }
+.ss-cmd-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
+.ss-cmd-link { font-size: 14px; }
 .ss-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .ss-inline { display: inline; margin: 0; }
 .ss-nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; margin-bottom: 24px; }
