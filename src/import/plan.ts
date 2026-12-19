@@ -1,7 +1,7 @@
 import { PUBLIC_FILE_CACHE_CONTROL } from "../config";
 import { validateDestination } from "../lib/destination";
-import { contentDisposition, normalizeContentType } from "../lib/mime";
-import { isValidName, sanitizeOriginalName } from "../lib/names";
+import { contentDisposition, contentTypeForExtension } from "../lib/mime";
+import { extensionFor, isValidName, sanitizeOriginalName } from "../lib/names";
 
 export type ExportFile = {
   name: string; originalName: string; type: string; size: number; createdAt: string; deletesAt: string | null;
@@ -49,13 +49,14 @@ export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string
     if (f.maxViews !== null) report.protectedByLimit++;
     if (isPrivate) report.privateFiles++; else report.publicFiles++;
     const original = sanitizeOriginalName(f.originalName) || f.name;
+    const type = contentTypeForExtension(extensionFor(f.name, null)); // the upload table, not Zipline's stored type
     plannedFiles.push({
       bucket: isPrivate ? "ss-private" : "ss-files",
-      contentType: normalizeContentType(f.type),
+      contentType: type,
       contentDisposition: contentDisposition(original),
       cacheControl: isPrivate ? null : PUBLIC_FILE_CACHE_CONTROL,
       row: {
-        name: f.name, ownerId: owner, originalName: original, type: normalizeContentType(f.type), size: f.size,
+        name: f.name, ownerId: owner, originalName: original, type, size: f.size,
         private: isPrivate, views: f.views, createdAt: Date.parse(f.createdAt), deletesAt,
         passwordHash: f.passwordHash, maxViews: f.maxViews,
       },

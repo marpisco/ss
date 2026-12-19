@@ -75,6 +75,15 @@ describe("upload", () => {
     expect((await env.FILES.head(files[0]!.name))!.httpMetadata?.contentType).toBe("text/plain; charset=utf-8");
   });
 
+  it("an unknown extension is application/octet-stream whatever Content-Type the client sends", async () => {
+    for (const clientType of ["image/svg+xml", "text/html", "application/xml"]) {
+      const res = await upload("<svg onload=alert(1)>", withLength("<svg onload=alert(1)>", { "x-filename": "x.weird", "content-type": clientType }));
+      const { files } = (await res.json()) as { files: { name: string; type: string }[] };
+      expect(files[0]!.type, clientType).toBe("application/octet-stream");
+      expect((await env.FILES.head(files[0]!.name))!.httpMetadata?.contentType).toBe("application/octet-stream");
+    }
+  });
+
   it("Content-Disposition is inline with the RFC 5987 original name", async () => {
     const res = await upload(png, withLength(png, { "x-filename": "caf%C3%A9.png" }));
     const { files } = (await res.json()) as { files: { name: string }[] };

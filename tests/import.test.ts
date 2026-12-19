@@ -53,6 +53,18 @@ describe("planImport", () => {
     expect(p.files.find((f) => f.row.name === "Pub1.png")!.contentDisposition).toBe(`inline; filename="Screenshot 1.png"; filename*=UTF-8''Screenshot%201.png`);
   });
 
+  it("types come from the extension through the same table as uploads, not from Zipline", () => {
+    const base = (files as ExportFile[])[0]!;
+    const typeOf = (name: string, type: string) =>
+      planImport([{ ...base, name, type }], [], OWNER, NOW).files[0]!;
+    expect(typeOf("Svg1.svg", "text/html").contentType).toBe("image/svg+xml");
+    expect(typeOf("Xml1.xml", "text/xml").contentType).toBe("text/plain; charset=utf-8");
+    expect(typeOf("Png1.png", "image/svg+xml").contentType).toBe("image/png");
+    const odd = typeOf("Odd1.heic", "text/html");
+    expect(odd.contentType).toBe("application/octet-stream");
+    expect(odd.row.type).toBe("application/octet-stream");
+  });
+
   it("link rules: protected stays protected, disabled stays disabled, vanity kept, limit reached and bad schemes skipped", () => {
     const p = plan();
     const byCode = Object.fromEntries(p.links.map((l) => [l.code, l]));

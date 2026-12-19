@@ -61,6 +61,18 @@ describe("content types", () => {
     expect(contentTypeForExtension("mp4")).toBe("video/mp4");
     expect(contentTypeForExtension("zzz")).toBe("application/octet-stream");
   });
+  it("keeps svg as an image and turns xml and other script-capable markup into text/plain", () => {
+    expect(contentTypeForExtension("svg")).toBe("image/svg+xml");
+    expect(contentTypeForExtension("svgz")).toBe("image/svg+xml");
+    for (const ext of ["xml", "xsl", "xslt", "xhtml", "xht", "mml"]) {
+      expect(contentTypeForExtension(ext), ext).toBe("text/plain; charset=utf-8");
+    }
+    for (const t of ["text/xml", "application/xml", "application/xhtml+xml", "application/xslt+xml", "text/xsl",
+      "application/mathml+xml", "application/rss+xml", "application/atom+xml", "application/ecmascript", "text/ecmascript"]) {
+      expect(normalizeContentType(t), t).toBe("text/plain; charset=utf-8");
+    }
+    expect(normalizeContentType("image/svg+xml")).toBe("image/svg+xml");
+  });
   it("normalizes", () => {
     expect(normalizeContentType("text/html")).toBe("text/plain; charset=utf-8");
     expect(normalizeContentType("application/json")).toBe("application/json; charset=utf-8");

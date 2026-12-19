@@ -3,7 +3,7 @@ import { MAX_UPLOAD_BYTES, NAME_RETRIES, PUBLIC_FILE_CACHE_CONTROL } from "../co
 import { deleteRow, markReady, reservePending } from "../db/files";
 import { touchToken } from "../db/tokens";
 import { json } from "../lib/http";
-import { contentDisposition, contentTypeForExtension, normalizeContentType } from "../lib/mime";
+import { contentDisposition, contentTypeForExtension } from "../lib/mime";
 import { decodeFilenameHeader, extensionFor, randomName, sanitizeOriginalName } from "../lib/names";
 
 type Reservation = { ext: string; ownerId: string; originalName: string; type: string; now: number };
@@ -37,8 +37,7 @@ export async function handleUpload(request: Request, env: Env, ctx: ExecutionCon
   const rawType = request.headers.get("content-type");
   const filename = decodeFilenameHeader(request.headers.get("x-filename"));
   const ext = extensionFor(filename, rawType);
-  const byExtension = contentTypeForExtension(ext);
-  const type = byExtension !== "application/octet-stream" ? byExtension : normalizeContentType(rawType ?? "");
+  const type = contentTypeForExtension(ext); // never the client's Content-Type: an unknown extension is octet-stream
   const now = Date.now();
   const original = filename ? sanitizeOriginalName(filename) : "";
 
