@@ -4,7 +4,8 @@ const defaultRng = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 // Largest multiple of the alphabet size that fits a byte: bytes at or above it are rejected (no modulo bias).
 const LIMIT = 256 - (256 % NAME_ALPHABET.length);
 
-export function randomName(ext: string, rng: (n: number) => Uint8Array = defaultRng): string {
+/** NAME_LENGTH characters from the alphabet, by rejection sampling. */
+export function randomCode(rng: (n: number) => Uint8Array = defaultRng): string {
   let out = "";
   while (out.length < NAME_LENGTH) {
     for (const b of rng(NAME_LENGTH * 2)) {
@@ -13,8 +14,10 @@ export function randomName(ext: string, rng: (n: number) => Uint8Array = default
       if (out.length === NAME_LENGTH) break;
     }
   }
-  return `${out}.${ext}`;
+  return out;
 }
+
+export const randomName = (ext: string, rng?: (n: number) => Uint8Array): string => `${randomCode(rng)}.${ext}`;
 
 export const isValidName = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name);
 

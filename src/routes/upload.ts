@@ -1,0 +1,79 @@
+import { authenticateToken } from "../auth/token";
+import { MAX_UPLOAD_BYTES, NAME_RETRIES, PUBLIC_FILE_CACHE_CONTROL } from "../config";
+import { deleteRow, markReady, reservePending } from "../db/files";
+import { touchToken } from "../db/tokens";
+import { json } from "../lib/http";
+import { contentDisposition, contentTypeForExtension, normalizeContentType } from "../lib/mime";
+import { decodeFilenameHeader, extensionFor, randomName, sanitizeOriginalName } from "../lib/names";
+
+type Reservation = { ext: string; ownerId: string; originalName: string; type: string; now: number };
+
+/** The D1 primary key is the collision check: R2 put would silently overwrite. */
+export async function reserveUniqueName(
+  db: D1Database, r: Reservation, generate: (ext: string) => string = randomName,
+): Promise<string | null> {
+  for (let i = 0; i < NAME_RETRIES; i++) {
+    const name = generate(r.ext);
+    if (await reservePending(db, { name, ownerId: r.ownerId, originalName: r.originalName, type: r.type, now: r.now })) return name;
+  }
+  return null;
+}
+
+async function discard(env: Env, name: string): Promise<void> {
+  await env.FILES.delete(name).catch(() => undefined);
+  await deleteRow(env.DB, name).catch(() => undefined);
+}
+
+export async function handleUpload(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const auth = await authenticateToken(request, env);
+  if (auth instanceof Response) return auth;
+
+  const declared = request.headers.get("content-length");
+  if (declared === null || !/^\d+$/.test(declared)) return json({ error: "length_required" }, 411);
+  const length = Number(declared);
+  if (length > MAX_UPLOAD_BYTES) return json({ error: "too_large" }, 413);
+  if (length === 0 || !request.body) return json({ error: "empty_file" }, 400);
+
+  const rawType = request.headers.get("content-type");
+  const filename = decodeFilenameHeader(request.headers.get("x-filename"));
+  const ext = extensionFor(filename, rawType);
+  const byExtension = contentTypeForExtension(ext);
+  const type = byExtension !== "application/octet-stream" ? byExtension : normalizeContentType(rawType ?? "");
+  const now = Date.now();
+  const original = filename ? sanitizeOriginalName(filename) : "";
+
+  const name = await reserveUniqueName(env.DB, { ext, ownerId: auth.ownerId, originalName: original || "upload", type, now });
+  if (!name) return json({ error: "name_unavailable" }, 503);
+  if (!original) await env.DB.prepare("UPDATE files SET original_name=? WHERE name=?").bind(name, name).run();
+
+  // R2 needs a known length: FixedLengthStream also fails the write if the body is shorter or longer.
+  const fixed = new FixedLengthStream(length);
+  const piped = request.body.pipeTo(fixed.writable).catch(() => undefined);
+  try {
+    await env.FILES.put(name, fixed.readable, {
+      httpMetadata: {
+        contentType: type,
+        contentDisposition: contentDisposition(original || name),
+        cacheControl: PUBLIC_FILE_CACHE_CONTROL,
+      },
+    });
+    await piped;
+  } catch {
+    await discard(env, name);
+    return json({ error: "upload_failed" }, 500);
+  }
+
+  const stored = await env.FILES.head(name);
+  if (!stored || stored.size !== length) {
+    await discard(env, name);
+    return json({ error: "size_mismatch" }, 400);
+  }
+  try {
+    await markReady(env.DB, name, length);
+  } catch {
+    await discard(env, name);
+    return json({ error: "upload_failed" }, 500);
+  }
+  ctx.waitUntil(touchToken(env.DB, auth.id, now));
+  return json({ files: [{ id: name, name, type, url: `${env.PUBLIC_BASE_URL}/u/${name}` }] });
+}

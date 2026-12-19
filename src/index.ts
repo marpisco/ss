@@ -1,3 +1,5 @@
+import { handleShorten } from "./routes/shorten";
+import { handleUpload } from "./routes/upload";
 import { handleShare } from "./routes/share";
 import { handleUnlock } from "./routes/unlock";
 import { matchRoute } from "./router";
@@ -22,6 +24,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     case "viewFile":
     case "goUnlock":
       return handleUnlock(r, request, env);
+    case "upload":
+      return handleUpload(request, env, ctx);
+    case "shorten":
+      return handleShorten(request, env);
     default:
       return errorPage(env, 404, "not found", "There is nothing at this address.");
   }
