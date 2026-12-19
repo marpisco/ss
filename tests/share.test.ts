@@ -293,6 +293,32 @@ describe("protected files", () => {
     expect(other.status).toBe(401);
   });
 
+  it("rate limits per target as well: 20 attempts per minute on one file, whatever the address", async () => {
+    await seedFile({ name: "Tgt1.png", passwordHash: ZIPLINE_HASH });
+    // no password field: refused before argon2, so the test stays fast; the limiters still count it
+    const attempt = (i: number) => call(`${SS}/view/Tgt1.png`, {
+      method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": `192.0.2.${i}` },
+    });
+    const statuses: number[] = [];
+    for (let i = 1; i <= 21; i++) statuses.push((await attempt(i)).status);
+    expect(statuses.slice(0, 20)).toEqual(Array(20).fill(401));
+    expect(statuses[20]).toBe(429);
+  });
+
+  it("keys IPv6 addresses by their /64", async () => {
+    await seedFile({ name: "Six1.png", passwordHash: ZIPLINE_HASH });
+    const attempt = (ip: string) => call(`${SS}/view/Six1.png`, {
+      method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": ip },
+    });
+    const statuses: number[] = [];
+    for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:0db8:0001:0002:0:0:0:3", "2001:db8:1:2:aaaa::4", "2001:db8:1:2::5"]) {
+      statuses.push((await attempt(ip)).status);
+    }
+    expect(statuses).toEqual([401, 401, 401, 401, 401]);
+    expect((await attempt("2001:db8:1:2:ffff:ffff:ffff:ffff")).status).toBe(429);
+    expect((await attempt("2001:db8:1:3::1")).status).toBe(401);
+  });
+
   it("view limit only: opens without a password, counts per load, 404 at the limit, bytes still reachable inside the visit", async () => {
     await seedFile({ name: "Lim1.png", maxViews: 2, body: "LIMBYTES" });
     const first = await call(`${SS}/view/Lim1.png`);

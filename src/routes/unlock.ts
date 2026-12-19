@@ -21,13 +21,29 @@ async function readPassword(request: Request): Promise<string> {
   }
 }
 
+/** IPv4 as is; IPv6 by its /64, since one machine usually holds a whole /64. */
+export function ipBucket(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1); // IPv4-mapped, e.g. ::ffff:192.0.2.1
+  const halves = ip.toLowerCase().split("::");
+  if (halves.length > 2) return ip;
+  const left = halves[0] ? halves[0].split(":") : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const zeros = halves.length === 2 ? Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0") : [];
+  const groups = [...left, ...zeros, ...right].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, ""));
+  return `${groups.join(":")}::/64`;
+}
+
 /** Shared by file and link forms: rate limit, check, set the 1 h cookie, then GET again. */
 async function unlock(
   request: Request, env: Env, target: UnlockTarget, hash: string, location: string, action: string, subject: string,
 ): Promise<Response> {
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const { success } = await env.PASSWORD_LIMITER.limit({ key: `${ip}:${target.kind}:${target.key}` });
-  if (!success) return errorPage(env, 429, "too many attempts", "Wait a minute, then try again.");
+  const ip = ipBucket(request.headers.get("cf-connecting-ip") ?? "unknown");
+  const subjectKey = `${target.kind}:${target.key}`;
+  // per address and target first, so one address cannot spend the target's shared budget alone
+  const perIp = await env.PASSWORD_LIMITER.limit({ key: `${ip}:${subjectKey}` });
+  const allowed = perIp.success && (await env.PASSWORD_TARGET_LIMITER.limit({ key: subjectKey })).success;
+  if (!allowed) return errorPage(env, 429, "too many attempts", "Wait a minute, then try again.");
   const password = await readPassword(request);
   if (!password || !(await verifyPassword(password, hash))) {
     return passwordPage(env, { action, subject, error: "wrong password, try again", status: 401 });

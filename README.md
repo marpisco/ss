@@ -32,7 +32,8 @@ bun run test          # vitest in workerd with real D1 and R2 semantics
 Vars (in `wrangler.jsonc`, not secret): `PUBLIC_BASE_URL`, `FILES_BASE_URL`, `CDN_HOST`, `OIDC_ISSUER`,
 `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI`, `PURGE_ZONES` (`host-suffix=zoneId,...`).
 Secrets (Worker secrets, `.dev.vars` locally): `OIDC_CLIENT_SECRET`, `PURGE_TOKEN` (Cache Purge on both zones).
-Bindings: `DB`, `FILES`, `PRIVATE`, `ASSETS`, `PASSWORD_LIMITER` (Rate Limiting).
+Bindings: `DB`, `FILES`, `PRIVATE`, `ASSETS`, `PASSWORD_LIMITER` (Rate Limiting, 5/min per address and target;
+IPv6 by /64), `PASSWORD_TARGET_LIMITER` (Rate Limiting, 20/min per file or link).
 
 ## Deploy (Workers Builds)
 
