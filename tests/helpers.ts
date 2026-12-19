@@ -55,12 +55,18 @@ export async function seedFile(f: SeedFile): Promise<void> {
 
 let ipCounter = 0;
 
-export async function call(url: string, init?: RequestInit): Promise<Response> {
+/** The template's vars (top level of wrangler.jsonc): no URLs, no files host, no purge zones, no issuer. */
+export const TEMPLATE_VARS: Partial<Env> = {
+  PUBLIC_BASE_URL: "", SHARE_BASE_URL: "", FILES_BASE_URL: "", OIDC_ISSUER: "", OIDC_REDIRECT_URI: "", PURGE_ZONES: "",
+};
+
+/** `vars` replaces some of the test env's values for this one call (the template, for example). */
+export async function call(url: string, init?: RequestInit, vars?: Partial<Env>): Promise<Response> {
   const ctx = createExecutionContext();
   const req = new Request(url, init);
   // every call comes from its own address so the password rate limiter does not leak between tests
   if (!req.headers.has("cf-connecting-ip")) req.headers.set("cf-connecting-ip", `198.51.100.${++ipCounter % 250}`);
-  const res = await worker.fetch(req, env, ctx);
+  const res = await worker.fetch(req, vars ? { ...env, ...vars } : env, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 }

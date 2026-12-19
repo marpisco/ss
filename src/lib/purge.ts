@@ -46,6 +46,7 @@ const logFailure = (target: string, cause: { status: number } | { error: string 
  * True only if every call succeeded. Never throws; every failed target is logged.
  */
 export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  if (!env.PURGE_ZONES) return true; // no zone configured (workers.dev): nothing is cached at the edge, nothing to purge
   const calls = new Map<string, { zone: string; kind: Kind; items: string[] }>();
   for (const target of targets) {
     const parsed = parseTarget(target);
@@ -82,11 +83,13 @@ export async function purgeUrls(env: Env, targets: string[], fetchImpl: typeof f
 
 /**
  * Drops the view pages from this data centre's Cache API, purges every cached URL of a public file
- * (plus the nvld.dev prefix), and queues them for the hourly job when the purge fails
- * (the caller's work still succeeds).
+ * (plus the files-host prefix), and queues them for the hourly job when the purge fails
+ * (the caller's work still succeeds). Without PURGE_ZONES only the local Cache API entry is dropped.
  */
 export async function purgeFileCaches(env: Env, name: string, now: number, fetchImpl: typeof fetch = fetch): Promise<void> {
   const urls = publicFileUrls(env, name);
+  // With the URL vars unset, the hosts are only known inside a request (the cron has none): no cache key to drop.
+  if (urls.some((u) => !/^https?:\/\//.test(u))) return;
   for (const u of urls.slice(1)) await caches.default.delete(new Request(u));
   const targets = [...urls, publicFilePrefix(env, name)];
   if (!(await purgeUrls(env, targets, fetchImpl))) {

@@ -1,17 +1,15 @@
-import { isValidName } from "./lib/names";
+import { isReservedName, isValidName } from "./lib/names";
 
-export type ValueRoute = { kind: "u" | "view" | "raw" | "go" | "viewUnlock" | "viewFile" | "goUnlock"; value: string };
+export type ValueRoute = { kind: "u" | "view" | "go" | "viewUnlock" | "viewFile" | "goUnlock" | "file"; value: string };
 
 export type Route =
   | ValueRoute
-  | { kind: "upload" | "shorten" | "login" | "callback" | "logout" | "root" | "robots" | "notFound" | "moved" }
+  | { kind: "upload" | "shorten" | "login" | "callback" | "logout" | "root" | "robots" | "notFound" }
   | { kind: "dashboard"; path: string };
 
 const NOT_FOUND: Route = { kind: "notFound" };
-/** The only routes the Worker answers on the share host (nvld.dev): its apex is somebody else's site. */
-const SHARE_HOST_KINDS = new Set(["u", "view", "go", "viewUnlock", "viewFile", "goUnlock"]);
-/** Share routes that moved to the share host; answered with a 301 on the app host. */
-const MOVED_KINDS = new Set(["u", "view", "go", "viewFile"]);
+/** The only routes the Worker answers on the share host, and the ones it never answers on a separate app host. */
+const SHARE_HOST_KINDS = new Set(["u", "view", "go", "viewUnlock", "viewFile", "goUnlock", "file"]);
 
 function decodeSegments(pathname: string): string[] | null {
   if (!pathname.startsWith("/")) return null;
@@ -23,7 +21,7 @@ function decodeSegments(pathname: string): string[] | null {
   }
 }
 
-function matchAny(method: string, pathname: string): Route {
+function matchAny(method: string, pathname: string, servesFiles: boolean): Route {
   const get = method === "GET";
   const post = method === "POST";
   if (pathname === "/") return get ? { kind: "root" } : NOT_FOUND;
@@ -39,6 +37,10 @@ function matchAny(method: string, pathname: string): Route {
 
   const segs = decodeSegments(pathname);
   if (!segs) return NOT_FOUND;
+  if (segs.length === 1) {
+    const [name] = segs as [string];
+    return servesFiles && get && isValidName(name) && !isReservedName(name) ? { kind: "file", value: name } : NOT_FOUND;
+  }
   const [prefix, value, tail, ...rest] = segs;
   if (value === undefined || rest.length > 0 || !isValidName(value)) return NOT_FOUND;
   if (tail !== undefined) {
@@ -46,8 +48,6 @@ function matchAny(method: string, pathname: string): Route {
   }
   switch (prefix) {
     case "u": return get ? { kind: "u", value } : NOT_FOUND;
-    case "raw":
-    case "r": return get ? { kind: "raw", value } : NOT_FOUND;
     case "view": return get ? { kind: "view", value } : post ? { kind: "viewUnlock", value } : NOT_FOUND;
     case "go": return get ? { kind: "go", value } : post ? { kind: "goUnlock", value } : NOT_FOUND;
     default: return NOT_FOUND;
@@ -56,16 +56,17 @@ function matchAny(method: string, pathname: string): Route {
 
 /**
  * Pure routing: host name (no port), method and path to a Route. HEAD counts as GET.
- * `shareHost` serves only share links; on the app host those paths are `moved` (POSTs are not found).
- * Any other host gets nothing. When both hosts are the same (local dev) nothing is restricted.
+ * `shareHost` serves only share links, and a separate app host never does: moving old links between hosts is a
+ * Cloudflare redirect rule, not Worker code. Any other host gets nothing. When both hosts are the same (one host, or
+ * local dev) nothing is restricted. `servesFiles`: public files are answered at /<name> (no files host is configured).
  */
-export function matchRoute(host: string, method: string, pathname: string, shareHost: string, appHost: string): Route {
+export function matchRoute(
+  host: string, method: string, pathname: string, shareHost: string, appHost: string, servesFiles = false,
+): Route {
   const m = method === "HEAD" ? "GET" : method;
-  const route = matchAny(m, pathname);
+  const route = matchAny(m, pathname, servesFiles);
   if (shareHost === appHost) return route;
   if (host === shareHost) return SHARE_HOST_KINDS.has(route.kind) ? route : NOT_FOUND;
   if (host !== appHost) return NOT_FOUND;
-  if (MOVED_KINDS.has(route.kind)) return { kind: "moved" };
-  if (route.kind === "viewUnlock" || route.kind === "goUnlock") return NOT_FOUND;
-  return route;
+  return SHARE_HOST_KINDS.has(route.kind) ? NOT_FOUND : route;
 }

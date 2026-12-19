@@ -12,7 +12,7 @@ const unlockWith = (name: string, password = ZIPLINE_PASSWORD) =>
 
 beforeEach(resetDb);
 
-describe("/u, /raw, /r", () => {
+describe("/u, and no /raw or /r", () => {
   it("/u/<name> 302s to /view/<name> with no-store for a public file", async () => {
     await seedFile({ name: "Pub1.png" });
     const res = await call(`${SS}/u/Pub1.png`, { redirect: "manual" });
@@ -33,13 +33,14 @@ describe("/u, /raw, /r", () => {
     }
   });
 
-  it("/raw and /r 301 to nvld.dev with a day of caching, HEAD too", async () => {
+  it("/raw and /r are 404 on both hosts, HEAD too: old Zipline links move by a Cloudflare redirect rule, not the Worker", async () => {
     await seedFile({ name: "Pub1.png" });
-    for (const [p, m] of [["/raw/Pub1.png", "GET"], ["/r/Pub1.png", "GET"], ["/raw/Pub1.png", "HEAD"]] as const) {
-      const res = await call(`${APP}${p}`, { method: m, redirect: "manual" });
-      expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe("https://nvld.dev/Pub1.png");
-      expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    for (const host of [APP, SS]) {
+      for (const [p, m] of [["/raw/Pub1.png", "GET"], ["/r/Pub1.png", "GET"], ["/raw/Pub1.png", "HEAD"]] as const) {
+        const res = await call(`${host}${p}`, { method: m, redirect: "manual" });
+        expect(res.status, `${m} ${host}${p}`).toBe(404);
+        expect(res.headers.get("location")).toBeNull();
+      }
     }
   });
 
@@ -250,6 +251,14 @@ describe("protected files", () => {
     expect(await file.text()).toBe("SECRETBYTES");
     expect(file.headers.get("cache-control")).toBe("private, no-store");
     expect(file.headers.get("content-security-policy")).toBe("sandbox");
+  });
+
+  it("/view/<name>/file of a file that is public now 303s to its public bytes, never cached (protection can come back)", async () => {
+    await seedFile({ name: "Pub1.png" });
+    const res = await call(`${SS}/view/Pub1.png/file`, { redirect: "manual" });
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe("https://nvld.dev/Pub1.png");
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
   it("the cookie for file A does not open file B", async () => {

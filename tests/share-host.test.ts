@@ -106,38 +106,35 @@ describe("hosts", () => {
   });
 });
 
-describe("app host ss.nvld.dev redirects share paths", () => {
-  it.each(["/u/Pub1.png", "/view/Pub1.png", "/view/Pub1.png/file", "/go/docs"])("301 for %s", async (path) => {
-    const res = await call(`${APP}${path}`, { redirect: "manual" });
-    expect(res.status).toBe(301);
-    expect(res.headers.get("location")).toBe(`${NV}${path}`);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
-  });
+describe("app host ss.nvld.dev does not answer share paths", () => {
+  // Old links on the app host move to the share host by a Cloudflare redirect rule (GET and HEAD), never by the Worker.
+  it.each(["/u/Pub1.png", "/view/Pub1.png", "/view/Pub1.png/file", "/go/docs", "/raw/Pub1.png", "/r/Pub1.png"])(
+    "404 with no Location for %s, GET and HEAD", async (path) => {
+      await seedFile({ name: "Pub1.png" });
+      await seedLink({ code: "docs", destination: "https://example.com/x" });
+      for (const method of ["GET", "HEAD"]) {
+        const res = await call(`${APP}${path}`, { method, redirect: "manual" });
+        expect(res.status, `${method} ${path}`).toBe(404);
+        expect(res.headers.get("location")).toBeNull();
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+      }
+    },
+  );
 
-  it("keeps the query string", async () => {
-    const res = await call(`${APP}/view/Pub1.png?utm=x&a=1`, { redirect: "manual" });
-    expect(res.headers.get("location")).toBe(`${NV}/view/Pub1.png?utm=x&a=1`);
-  });
-
-  it("redirects without touching the database or counting a view", async () => {
+  it("does not touch the database or count a view", async () => {
     await seedFile({ name: "Pub1.png" });
     await call(`${APP}/view/Pub1.png`, { redirect: "manual" });
     const row = await env.DB.prepare("SELECT views FROM files WHERE name='Pub1.png'").first<{ views: number }>();
     expect(row!.views).toBe(0);
   });
 
-  it("does not redirect a POST (it would become a GET)", async () => {
-    const res = await call(`${APP}/view/Pub1.png`, { method: "POST", body: new URLSearchParams({ password: "x" }), redirect: "manual" });
+  it("does not take the password POST: the form posts to the share host that showed it", async () => {
+    await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
+    const res = await call(`${APP}/view/Sec1.png`, {
+      method: "POST", body: new URLSearchParams({ password: ZIPLINE_PASSWORD }), redirect: "manual",
+    });
     expect(res.status).toBe(404);
-  });
-
-  it("keeps /raw and /r as 301s straight to the file on nvld.dev", async () => {
-    await seedFile({ name: "Pub1.png" });
-    for (const p of ["/raw/Pub1.png", "/r/Pub1.png"]) {
-      const res = await call(`${APP}${p}`, { redirect: "manual" });
-      expect(res.status).toBe(301);
-      expect(res.headers.get("location")).toBe(`${NV}/Pub1.png`);
-    }
+    expect(res.headers.get("set-cookie")).toBeNull();
   });
 
   it("still answers the app paths", async () => {

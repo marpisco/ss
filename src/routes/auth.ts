@@ -14,6 +14,9 @@ const flowCookie = (value: string, maxAge: number) =>
   `${FLOW_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
 export async function handleLogin(_request: Request, env: Env): Promise<Response> {
+  if (!env.OIDC_ISSUER) {
+    return errorPage(env, 503, "sign-in not set up", "This instance has no sign-in provider yet. Set OIDC_ISSUER, then try again.");
+  }
   const state = randomToken(32);
   const nonce = randomToken(32);
   const codeVerifier = randomToken(32);

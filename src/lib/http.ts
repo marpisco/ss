@@ -18,7 +18,7 @@ export function redirect(location: string, status: 301 | 302 | 303, headers: Hea
 /** `script`: a script path on the app host that this one page may run; it may then also call its own origin. */
 function securityHeaders(env: Env, script?: string): Record<string, string> {
   const files = new URL(env.FILES_BASE_URL).origin; // a path source would match that exact path only
-  const issuer = new URL(env.OIDC_ISSUER).origin;
+  const issuer = env.OIDC_ISSUER ? ` ${new URL(env.OIDC_ISSUER).origin}` : ""; // unset until sign-in is configured
   // not 'self': on nvld.dev that is every uploaded file. Pages render on either host, so both hosts' assets are listed.
   const hosts = [...new Set([env.PUBLIC_BASE_URL, env.SHARE_BASE_URL].map((u) => new URL(u).origin))];
   const design = hosts.map((h) => `${h}${DESIGN_PATH}`);
@@ -27,7 +27,7 @@ function securityHeaders(env: Env, script?: string): Record<string, string> {
   return {
     "content-security-policy":
       `default-src 'none'; img-src 'self' ${files} data:; media-src 'self' ${files}; style-src ${styles.join(" ")}; ` +
-      `font-src ${design.join(" ")}; ${scripts}form-action 'self' ${issuer}; base-uri 'none'; frame-ancestors 'none'`,
+      `font-src ${design.join(" ")}; ${scripts}form-action 'self'${issuer}; base-uri 'none'; frame-ancestors 'none'`,
     "x-content-type-options": "nosniff",
     "referrer-policy": "same-origin",
   };

@@ -76,8 +76,10 @@ export async function handleUnlock(
 
   // viewFile: the bytes of a protected file, only with the grant of a counted view (the password alone is not enough).
   if (isSealed(file)) return notFound(env);
+  // App flow, not a URL move: the file lost its protection, so its bytes are public now. Not permanent and not cached,
+  // because protection can come back.
   if (!file.private) {
-    return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`, 301, { "cache-control": "public, max-age=86400" });
+    return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(file.name)}`, 303, { "cache-control": "no-store" });
   }
   if (file.maxViews !== null && file.views > file.maxViews) return notFound(env);
   const target = { kind: "f", key: file.name, passwordHash: file.passwordHash } as const;

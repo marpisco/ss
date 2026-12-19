@@ -1,7 +1,12 @@
 import { NO_STORE } from "./http";
 
-/** Streams an R2 object to the signed-in or unlocked reader: Range support, never sniffed, never scripted. */
-export async function streamObject(bucket: R2Bucket, name: string, request: Request): Promise<Response> {
+/**
+ * Streams an R2 object: Range support, never sniffed, never scripted. `cacheControl` is no-store for the signed-in or
+ * unlocked reader; public files pass their public cache header.
+ */
+export async function streamObject(
+  bucket: R2Bucket, name: string, request: Request, cacheControl: string = NO_STORE,
+): Promise<Response> {
   const ranged = request.headers.has("range");
   let obj: R2Object | R2ObjectBody | null;
   try {
@@ -15,7 +20,7 @@ export async function streamObject(bucket: R2Bucket, name: string, request: Requ
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
   headers.set("accept-ranges", "bytes");
-  headers.set("cache-control", NO_STORE);
+  headers.set("cache-control", cacheControl);
   headers.set("x-content-type-options", "nosniff");
   headers.set("content-security-policy", "sandbox");
   let status = 200;

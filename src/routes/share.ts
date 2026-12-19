@@ -1,8 +1,9 @@
-import { TEXT_PREVIEW_BYTES } from "../config";
+import { PUBLIC_FILE_CACHE_CONTROL, TEXT_PREVIEW_BYTES } from "../config";
 import { addView, consumeView, findReady, isSealed, type FileRow } from "../db/files";
 import { addLinkView, consumeLinkView, findEnabledLink } from "../db/links";
 import { htmlResponse, NO_STORE, redirect } from "../lib/http";
 import { previewKind } from "../lib/mime";
+import { streamObject } from "../lib/stream";
 import { hasUnlock, makeViewGrant } from "../lib/unlock";
 import type { ValueRoute } from "../router";
 import { errorPage } from "../views/errors";
@@ -107,12 +108,11 @@ export async function handleShare(
       const file = await findReady(env.DB, route.value);
       return file ? redirect(`/view/${route.value}`, 302, { "cache-control": "no-store" }) : notFound(env);
     }
-    case "raw": {
+    case "file": {
+      // Only without a files host: the bytes of a public file, with the headers its public bucket would send.
       const file = await findReady(env.DB, route.value);
       if (!file || file.private) return notFound(env);
-      return redirect(`${env.FILES_BASE_URL}/${encodeURIComponent(route.value)}`, 301, {
-        "cache-control": "public, max-age=86400",
-      });
+      return streamObject(env.FILES, file.name, request, PUBLIC_FILE_CACHE_CONTROL);
     }
     default: return notFound(env);
   }
