@@ -1,10 +1,12 @@
 import { button, escapeHtml, field, inlineForm, linkButton, notice, section, table } from "@marpisco/design";
 import { MAX_UPLOAD_BYTES, PAGE_SIZE } from "../config";
-import type { FileRow } from "../db/files";
+import { FILE_SORTS, type FileRow, type FileSort, type SortOrder } from "../db/files";
 import type { LinkRow } from "../db/links";
 import type { SessionRow } from "../db/sessions";
 import type { TokenRow } from "../db/tokens";
+import { FILE_VIEWS, filesHref, isDefaultSort, sortChange, type FileListState } from "../lib/fileList";
 import { htmlResponse } from "../lib/http";
+import { previewKind } from "../lib/mime";
 import { buildSxcu } from "./sxcu";
 import { layout } from "./layout";
 
@@ -76,12 +78,38 @@ function uploadSection(session: SessionRow): string {
   });
 }
 
-export function renderFiles(
-  session: SessionRow, env: Env, rows: FileRow[], total: number, q: string, page: number,
-): string {
-  const search = `<form method="get" action="/dashboard"><div class="d-row">${field({ label: "search", name: "q", value: q })}${button({
-    label: "search", type: "submit", variant: "ghost",
-  })}</div></form>`;
+const ARROW: Record<SortOrder, string> = { asc: "↑", desc: "↓" };
+const ARIA_SORT: Record<SortOrder, string> = { asc: "ascending", desc: "descending" };
+const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+const current = (label: string) => `<span class="ss-switch-current" aria-current="true">${escapeHtml(label)}</span>`;
+const switchLink = (label: string, href: string) => `<a class="ss-switch-link" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+
+/** `list grid` beside the search: plain text, the current one marked, the other a link that keeps everything else. */
+function viewSwitch(s: FileListState): string {
+  const items = FILE_VIEWS.map((v) => (v === s.view ? current(v) : switchLink(v, filesHref(s, { view: v }))));
+  return `<p class="ss-switch" role="group" aria-label="view">${items.join("")}</p>`;
+}
+
+/** `sort: file size views created accessed`: the grid's sort control, and the list's on narrow screens (no headers). */
+function sortRow(s: FileListState, cls = ""): string {
+  const items = FILE_SORTS.map((c) => (c === s.sort ? current(`${c} ${ARROW[s.order]}`) : switchLink(c, filesHref(s, sortChange(s, c)))));
+  return `<p class="ss-sort ss-meta${cls}">sort: ${items.join("")}</p>`;
+}
+
+const SORTABLE_TH = new RegExp(`<th scope="col">(${FILE_SORTS.join("|")})</th>`, "g");
+
+/** table() escapes its headers, so the sortable ones become links afterwards. Only header cells carry scope="col". */
+function sortableHeaders(tableHtml: string, s: FileListState): string {
+  return tableHtml.replace(SORTABLE_TH, (_, c: FileSort) => {
+    const active = c === s.sort;
+    const href = escapeHtml(filesHref(s, sortChange(s, c)));
+    return active
+      ? `<th scope="col" aria-sort="${ARIA_SORT[s.order]}"><a class="ss-sort-link ss-sort-link--active" href="${href}">${c} ${ARROW[s.order]}</a></th>`
+      : `<th scope="col"><a class="ss-sort-link" href="${href}">${c}</a></th>`;
+  });
+}
+
+function fileList(session: SessionRow, env: Env, rows: FileRow[], s: FileListState): string {
   const cells = rows.map((f) => {
     const base = `/dashboard/files/${encodeURIComponent(f.name)}`;
     return [
@@ -90,22 +118,59 @@ export function renderFiles(
       String(f.views),
       escapeHtml(accessLabel(f)),
       date(f.createdAt),
+      f.lastViewedAt === null ? "—" : date(f.lastViewedAt),
       rowActions(session, f.private ? `${base}/content` : `${env.SHARE_BASE_URL}/view/${encodeURIComponent(f.name)}`, base, `${base}/delete`),
     ];
   });
+  const list = table({
+    columns: ["file", "size", "views", "access", "created", "accessed", ""],
+    rows: cells,
+    empty: s.q ? "no files match this search" : "no files yet",
+  });
+  return `<div class="ss-scroll">${sortRow(s, " ss-sort--narrow")}${sortableHeaders(list, s)}</div>`;
+}
+
+/**
+ * A square preview: images as they are (public ones straight from the files host, protected ones through the owner's
+ * /content, which counts no view), anything else its extension as text.
+ */
+function thumb(env: Env, f: FileRow): string {
+  const name = encodeURIComponent(f.name);
+  if (previewKind(f.type) === "image") {
+    const src = f.private ? `/dashboard/files/${name}/content` : `${env.FILES_BASE_URL}/${name}`;
+    return `<span class="ss-thumb"><img src="${escapeHtml(src)}" alt="" loading="lazy" decoding="async"></span>`;
+  }
+  const ext = /\.([A-Za-z0-9]{1,8})$/.exec(f.name)?.[1];
+  return `<span class="ss-thumb ss-thumb--ext" aria-hidden="true">${ext ? `.${escapeHtml(ext.toLowerCase())}` : "file"}</span>`;
+}
+
+function fileGrid(env: Env, rows: FileRow[], s: FileListState): string {
+  if (rows.length === 0) return `${sortRow(s)}<p class="ss-meta ss-grid-empty">${s.q ? "no files match this search" : "no files yet"}</p>`;
+  const cards = rows.map((f) => {
+    const original = escapeHtml(f.originalName);
+    return `<li><a class="ss-card" href="/dashboard/files/${encodeURIComponent(f.name)}" title="${original}">${thumb(env, f)}` +
+      `<span class="ss-card-name">${original}</span>` +
+      `<span class="ss-meta"><span>${formatSize(f.size)}</span><span>${date(f.createdAt).slice(0, 10)}</span></span>` +
+      `${f.private ? `<span class="ss-card-private">private</span>` : ""}</a></li>`;
+  });
+  return `${sortRow(s)}<ul class="ss-grid">${cards.join("")}</ul>`;
+}
+
+export function renderFiles(session: SessionRow, env: Env, rows: FileRow[], total: number, s: FileListState): string {
+  const keep = hidden("view", s.view) + (isDefaultSort(s) ? "" : hidden("sort", s.sort) + hidden("order", s.order));
+  const search = `<form method="get" action="/dashboard">${keep}<div class="d-row ss-search-row">${field({ label: "search", name: "q", value: s.q })}${button({
+    label: "search", type: "submit", variant: "ghost",
+  })}${viewSwitch(s)}</div></form>`;
   const pages = Math.ceil(total / PAGE_SIZE);
-  const qs = (p: number) => `/dashboard?${new URLSearchParams({ ...(q ? { q } : {}), page: String(p) })}`;
+  const pageLink = (p: number, label: string) => `<a href="${escapeHtml(filesHref(s, { page: p }))}">${label}</a>`;
   const pager =
     pages > 1
-      ? `<p class="ss-meta">page ${page} of ${pages} ${page > 1 ? `<a href="${escapeHtml(qs(page - 1))}">previous</a>` : ""} ${
-          page < pages ? `<a href="${escapeHtml(qs(page + 1))}">next</a>` : ""
+      ? `<p class="ss-meta">page ${s.page} of ${pages} ${s.page > 1 ? pageLink(s.page - 1, "previous") : ""} ${
+          s.page < pages ? pageLink(s.page + 1, "next") : ""
         }</p>`
       : "";
-  return `${uploadSection(session)}${search}<div class="ss-scroll">${table({
-    columns: ["file", "size", "views", "access", "created", ""],
-    rows: cells,
-    empty: q ? "no files match this search" : "no files yet",
-  })}</div>${pager}`;
+  const body = s.view === "grid" ? fileGrid(env, rows, s) : fileList(session, env, rows, s);
+  return `${uploadSection(session)}${search}${body}${pager}`;
 }
 
 export function renderFileDetail(session: SessionRow, env: Env, f: FileRow, notes = ""): string {

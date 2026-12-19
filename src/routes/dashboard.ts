@@ -7,6 +7,7 @@ import type { SessionRow } from "../db/sessions";
 import { createToken, listTokens, revokeToken } from "../db/tokens";
 import { randomToken, sha256Hex } from "../lib/crypto";
 import { deleteFile } from "../lib/deleteFile";
+import { readFileListState, viewCookie } from "../lib/fileList";
 import { json, NO_STORE, redirect } from "../lib/http";
 import { hashPassword } from "../lib/password";
 import { applyFileProtection, type Protection } from "../lib/protection";
@@ -72,13 +73,16 @@ async function nextProtection(form: FormData, current: Current): Promise<Protect
   return { passwordHash, maxViews };
 }
 
-async function filesHome(url: URL, session: SessionRow, env: Env): Promise<Response> {
-  const q = url.searchParams.get("q") ?? "";
-  const page = Math.max(1, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1);
-  const { rows, total } = await listFiles(env.DB, session.ownerId, { q: q || undefined, page });
-  return dashboardPage(env, session, "files", "files", renderFiles(session, env, rows, total, q, page), 200, {
+async function filesHome(request: Request, session: SessionRow, env: Env): Promise<Response> {
+  const { state, remember } = readFileListState(request);
+  const { rows, total } = await listFiles(env.DB, session.ownerId, {
+    q: state.q || undefined, page: state.page, sort: state.sort, order: state.order,
+  });
+  const res = dashboardPage(env, session, "files", "files", renderFiles(session, env, rows, total, state), 200, {
     script: UPLOAD_SCRIPT_PATH,
   });
+  if (remember) res.headers.append("set-cookie", viewCookie(remember));
+  return res;
 }
 
 async function fileRoutes(
@@ -245,7 +249,7 @@ export async function handleDashboard(path: string, request: Request, env: Env):
 
   if (path === "/dashboard/upload") return request.method === "POST" ? dashboardUpload(request, session, env) : notFound(env);
 
-  if (path === "/dashboard") return request.method === "GET" ? filesHome(new URL(request.url), session, env) : notFound(env);
+  if (path === "/dashboard") return request.method === "GET" ? filesHome(request, session, env) : notFound(env);
   const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/protect|\/make-private|\/make-public)?$/.exec(path);
   if (files) {
     const name = decodeName(files[1]!);

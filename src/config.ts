@@ -14,6 +14,9 @@ export const SESSION_COOKIE = "__Host-ss_session";
 /** Binds an OIDC flow to the browser that started it (login CSRF / code injection). */
 export const FLOW_COOKIE = "__Host-ss_flow";
 export const PAGE_SIZE = 50;
+/** Remembers the files page's last chosen view (list or grid); not secret, scoped to /dashboard. */
+export const VIEW_COOKIE = "ss_view";
+export const VIEW_COOKIE_MAX_AGE_S = 365 * 24 * 60 * 60;
 export const TEXT_PREVIEW_BYTES = 65536;
 export const MAX_DESTINATION_LENGTH = 2048;
 export const CRON_BATCH = 100;

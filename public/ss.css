@@ -45,3 +45,30 @@ main.d-shell:has(.ss-wide) { max-width: 1232px; }
 .ss-result progress { width: 100%; height: 4px; accent-color: var(--accent); }
 @media (max-width: 480px) { .ss-upload-row { flex-direction: column; align-items: stretch; } }
 @media (prefers-reduced-motion: reduce) { .ss-drop { transition: none; } }
+
+/* files page: list or grid beside the search, sortable headers, a sort row for the grid and for narrow lists */
+.ss-search-row .ss-switch { flex: none; align-self: end; margin: 0; padding-bottom: 5px; display: flex; gap: 16px; }
+.ss-switch-current { color: var(--accent); }
+.ss-switch-link { color: var(--subtle); }
+.ss-sort { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 1.5em; }
+.ss-sort--narrow { margin: 0 0 8px; }
+@media (min-width: 601px) { .ss-sort--narrow { display: none; } }
+.ss-sort-link { color: inherit; text-decoration-color: var(--muted); }
+.ss-sort-link--active { color: var(--accent); text-decoration: none; }
+@media (hover: hover) and (pointer: fine) { .ss-switch-link:hover, .ss-sort-link:hover { color: var(--accent-hover); } }
+
+/* grid: a square preview on the surface, then name, size and day, and "private" when protected. Cards are spacing only. */
+.ss-grid { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 24px 16px; }
+.ss-grid > li { min-width: 0; }
+.ss-card { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; }
+.ss-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; overflow: hidden; margin-bottom: 4px; background: var(--surface); }
+.ss-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ss-thumb--ext { font-size: 28px; color: var(--subtle); }
+.ss-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
+.ss-card .ss-meta { font-size: 13px; }
+.ss-card .ss-meta span { white-space: nowrap; }
+.ss-card .ss-meta span::before { white-space: normal; }
+.ss-card-private { font-size: 13px; color: var(--subtle); }
+.ss-grid-empty { margin-top: 16px; }
+@media (hover: hover) and (pointer: fine) { .ss-card:hover .ss-card-name { color: var(--accent-hover); } }
+@media (max-width: 600px) { .ss-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
