@@ -3,6 +3,9 @@
   "name": "ss",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-19",
+  // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
+  "workers_dev": false,
+  "preview_urls": false,
   "limits": { "cpu_ms": 1000 },
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "triggers": { "crons": ["0 * * * *"] },
