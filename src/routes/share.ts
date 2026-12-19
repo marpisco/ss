@@ -32,7 +32,7 @@ async function viewPublic(file: FileRow, request: Request, env: Env, ctx: Execut
   const res = htmlResponse(html, 200, env, { "cache-control": cacheable ? VIEW_CACHE_CONTROL : NO_STORE });
   if (request.method !== "HEAD") {
     if (cacheable) ctx.waitUntil(caches.default.put(cacheKey(request), res.clone()));
-    ctx.waitUntil(addView(env.DB, file.name));
+    ctx.waitUntil(addView(env.DB, file.name, Date.now()));
   }
   res.headers.set("x-ss-cache", "miss");
   return res;
@@ -48,7 +48,7 @@ async function viewProtected(file: FileRow, request: Request, env: Env): Promise
   if (request.method === "HEAD") {
     return file.maxViews !== null && file.views >= file.maxViews ? notFound(env) : new Response(null, { headers: { "cache-control": NO_STORE } });
   }
-  if (!(await consumeView(env.DB, file.name))) return notFound(env);
+  if (!(await consumeView(env.DB, file.name, now))) return notFound(env);
   const html = renderViewPage(env, file, await readTextPreview(env.PRIVATE, file), `/view/${file.name}/file`);
   // Only a counted view earns the short grant that /view/<name>/file accepts.
   const headers = new Headers({ "cache-control": NO_STORE, "set-cookie": await makeViewGrant(env, target, now) });
@@ -65,7 +65,7 @@ function cacheKey(request: Request): Request {
 async function handleView(name: string, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const hit = await caches.default.match(cacheKey(request));
   if (hit) {
-    if (request.method !== "HEAD") ctx.waitUntil(addView(env.DB, name));
+    if (request.method !== "HEAD") ctx.waitUntil(addView(env.DB, name, Date.now()));
     const out = new Response(hit.body, hit);
     out.headers.set("x-ss-cache", "hit");
     return out;

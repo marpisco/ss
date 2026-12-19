@@ -13,18 +13,20 @@ export type FileRow = {
   deletesAt: number | null;
   passwordHash: string | null;
   maxViews: number | null;
+  /** The last counted view (view page opened), null when never viewed since the column existed. */
+  lastViewedAt: number | null;
 };
 
 type Raw = {
   name: string; owner_id: string; original_name: string; type: string; size: number;
   private: number; status: "pending" | "ready"; views: number; created_at: number;
-  deletes_at: number | null; password_hash: string | null; max_views: number | null;
+  deletes_at: number | null; password_hash: string | null; max_views: number | null; last_viewed_at: number | null;
 };
 
 const toRow = (r: Raw): FileRow => ({
   name: r.name, ownerId: r.owner_id, originalName: r.original_name, type: r.type, size: r.size,
   private: r.private === 1, status: r.status, views: r.views, createdAt: r.created_at,
-  deletesAt: r.deletes_at, passwordHash: r.password_hash, maxViews: r.max_views,
+  deletesAt: r.deletes_at, passwordHash: r.password_hash, maxViews: r.max_views, lastViewedAt: r.last_viewed_at,
 });
 
 const one = async (stmt: D1PreparedStatement): Promise<FileRow | null> => {
@@ -64,25 +66,59 @@ export const findOwnedReady = (db: D1Database, name: string, ownerId: string) =>
 export const findAny = (db: D1Database, name: string) =>
   one(db.prepare("SELECT * FROM files WHERE name=?").bind(name));
 
-export async function addView(db: D1Database, name: string): Promise<void> {
-  await db.prepare("UPDATE files SET views=views+1 WHERE name=?").bind(name).run();
+export async function addView(db: D1Database, name: string, now: number): Promise<void> {
+  await db.prepare("UPDATE files SET views=views+1, last_viewed_at=? WHERE name=?").bind(now, name).run();
 }
 
 /** Counts one view unless the view limit is reached. False means the limit is used up. */
-export async function consumeView(db: D1Database, name: string): Promise<boolean> {
+export async function consumeView(db: D1Database, name: string, now: number): Promise<boolean> {
   const res = await db
-    .prepare("UPDATE files SET views=views+1 WHERE name=? AND (max_views IS NULL OR views < max_views)")
-    .bind(name)
+    .prepare("UPDATE files SET views=views+1, last_viewed_at=? WHERE name=? AND (max_views IS NULL OR views < max_views)")
+    .bind(now, name)
     .run();
   return res.meta.changes === 1;
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
+export const FILE_SORTS = ["file", "size", "views", "created", "accessed"] as const;
+export type FileSort = (typeof FILE_SORTS)[number];
+export type SortOrder = "asc" | "desc";
+export type FileSortChoice = { sort: FileSort; order: SortOrder };
+
+/** The only SQL a sort can put in ORDER BY: user input picks a key, never text. */
+const SORT_SQL: Record<FileSort, string> = {
+  file: "original_name COLLATE NOCASE",
+  size: "size",
+  views: "views",
+  created: "created_at",
+  accessed: "last_viewed_at",
+};
+/** The order a column starts in when first chosen: names A to Z, everything else biggest or newest first. */
+export const FIRST_ORDER: Record<FileSort, SortOrder> = { file: "asc", size: "desc", views: "desc", created: "desc", accessed: "desc" };
+export const DEFAULT_SORT: FileSortChoice = { sort: "created", order: "desc" };
+
+const isSort = (v: unknown): v is FileSort => typeof v === "string" && Object.hasOwn(SORT_SQL, v);
+const isOrder = (v: unknown): v is SortOrder => v === "asc" || v === "desc";
+
+/** From the query string: an unknown column is the default sort; a bad order is that column's first order. */
+export function parseFileSort(sort: string | null, order: string | null): FileSortChoice {
+  if (!isSort(sort)) return DEFAULT_SORT;
+  return { sort, order: isOrder(order) ? order : FIRST_ORDER[sort] };
+}
+
+/** ORDER BY body, `name` breaking ties. Files never viewed sort last by accessed in both directions. */
+export function fileOrderBy(c: FileSortChoice): string {
+  if (!isSort(c.sort)) return fileOrderBy(DEFAULT_SORT);
+  const dir = c.order === "asc" ? "ASC" : "DESC";
+  const nullsLast = c.sort === "accessed" ? "last_viewed_at IS NULL, " : "";
+  return `${nullsLast}${SORT_SQL[c.sort]} ${dir}, name`;
+}
+
 export async function listFiles(
   db: D1Database,
   ownerId: string,
-  o: { q?: string; page: number },
+  o: { q?: string; page: number; sort?: FileSort; order?: SortOrder },
 ): Promise<{ rows: FileRow[]; total: number }> {
   const like = o.q ? `%${escapeLike(o.q)}%` : null;
   const where = like
@@ -90,8 +126,9 @@ export async function listFiles(
     : "owner_id=? AND status='ready'";
   const args = like ? [ownerId, like, like] : [ownerId];
   const offset = (Math.max(1, o.page) - 1) * PAGE_SIZE;
+  const orderBy = fileOrderBy(o.sort ? { sort: o.sort, order: o.order ?? FIRST_ORDER[o.sort] } : DEFAULT_SORT);
   const [list, count] = await db.batch([
-    db.prepare(`SELECT * FROM files WHERE ${where} ORDER BY created_at DESC, name LIMIT ? OFFSET ?`).bind(...args, PAGE_SIZE, offset),
+    db.prepare(`SELECT * FROM files WHERE ${where} ORDER BY ${orderBy} LIMIT ? OFFSET ?`).bind(...args, PAGE_SIZE, offset),
     db.prepare(`SELECT COUNT(*) AS n FROM files WHERE ${where}`).bind(...args),
   ]);
   return {
