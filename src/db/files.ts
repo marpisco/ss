@@ -48,7 +48,6 @@ export async function reservePending(
   return res.meta.changes === 1;
 }
 
-/** False when the row is gone (e.g. swept as a stale pending upload): the caller must not keep the object. */
 /** False when the row is gone or busy (the hourly sweep is removing it): the caller then discards its object. */
 export async function markReady(db: D1Database, name: string, size: number): Promise<boolean> {
   const res = await db

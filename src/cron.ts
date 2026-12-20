@@ -1,5 +1,5 @@
 import { CRON_BATCH, PENDING_UPLOAD_MAX_AGE_MS, STUCK_BUSY_MAX_AGE_MS } from "./config";
-import { claimStalePending, deleteRow, listExpired, listStalePending, listStuck, releaseFile } from "./db/files";
+import { claimStalePending, deleteRow, listExpired, listStalePending, listStuck } from "./db/files";
 import { clearPendingPurge, listPendingPurges, sweepExpired } from "./db/sessions";
 import { deleteFile } from "./lib/deleteFile";
 import { settleFile } from "./lib/protection";
@@ -40,15 +40,12 @@ export async function runScheduled(
     try {
       // the list may be stale already: an upload that turned ready since keeps its row and object
       if (!(await claimStalePending(env.DB, name, now, staleBefore))) continue;
-      try {
-        // a missing object is not an error in R2; dashboard uploads with protection write to ss-private
-        await env.FILES.delete(name);
-        await env.PRIVATE.delete(name);
-        await deleteRow(env.DB, name);
-      } catch (e) {
-        await releaseFile(env.DB, name).catch(() => undefined);
-        throw e;
-      }
+      // a missing object is not an error in R2; dashboard uploads with protection write to ss-private.
+      // On a failure the row stays busy: releasing it could let the upload mark it ready with its object gone.
+      // The stuck-busy step above releases it an hour later and that run sweeps it again.
+      await env.FILES.delete(name);
+      await env.PRIVATE.delete(name);
+      await deleteRow(env.DB, name);
       stale++;
     } catch (e) {
       logFailure("stale", name, e);

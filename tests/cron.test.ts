@@ -104,8 +104,8 @@ describe("runScheduled", () => {
     expect(await env.FILES.head("Slow2.png")).toBeNull();
   });
 
-  it("a stale pending row whose object delete fails stays pending and unclaimed, so the next run retries it", async () => {
-    await seedFile({ name: "Half3.png", status: "pending", createdAt: NOW - 2 * 3600_000 });
+  it("a sweep delete that fails after another one ran keeps the claim, so the upload cannot end ready without its object", async () => {
+    await seedFile({ name: "Half3.png", status: "pending", createdAt: NOW - 2 * 3600_000 }); // put and head already passed
     const realDelete = env.PRIVATE.delete.bind(env.PRIVATE);
     (env.PRIVATE as { delete: unknown }).delete = async () => { throw new Error("r2 down"); };
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -114,9 +114,19 @@ describe("runScheduled", () => {
     } finally {
       (env.PRIVATE as { delete: unknown }).delete = realDelete;
     }
-    expect(await fileRow("Half3.png")).toMatchObject({ status: "pending", busy_since: null });
-    expect((await runScheduled(env, NOW)).stale).toBe(1);
-    expect(await fileRow("Half3.png")).toBeNull();
+    expect(await env.FILES.head("Half3.png")).toBeNull(); // the public delete ran
+    expect(await markReady(env.DB, "Half3.png", 5)).toBe(false); // the upload's last step is refused
+    expect(await fileRow("Half3.png")).toMatchObject({ status: "pending", busy_since: NOW });
+  });
+
+  it("a claimed stale row left busy is released by the stuck-busy step an hour later and swept in that same run", async () => {
+    await seedFile({ name: "Half4.png", status: "pending", createdAt: NOW - 2 * 3600_000 });
+    await env.DB.prepare("UPDATE files SET busy_since=? WHERE name=?").bind(NOW, "Half4.png").run();
+    expect(await runScheduled(env, NOW + 1000)).toMatchObject({ settled: 0, stale: 0 });
+    expect(await fileRow("Half4.png")).not.toBeNull();
+    expect(await runScheduled(env, NOW + 2 * 3600_000)).toMatchObject({ settled: 1, stale: 1 });
+    expect(await fileRow("Half4.png")).toBeNull();
+    expect(await env.FILES.head("Half4.png")).toBeNull();
   });
 
   it("retries queued purges: clears them on success, keeps them on failure", async () => {
