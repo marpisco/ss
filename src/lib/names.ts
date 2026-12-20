@@ -21,6 +21,11 @@ export const randomName = (ext: string, rng?: (n: number) => Uint8Array): string
 
 export const isValidName = (name: string): boolean => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name);
 
+const MAX_VANITY_LENGTH = 64;
+/** A dashboard vanity short-link code: a name the router can serve at /go/<vanity>, without dots, up to 64 characters. */
+export const isValidVanity = (vanity: string): boolean =>
+  vanity.length <= MAX_VANITY_LENGTH && !vanity.includes(".") && isValidName(vanity);
+
 /**
  * Paths the Worker or its static assets own on nvld.dev (and robots.txt); a stored file with one of these names could never
  * be reached, or would shadow the share pages' assets. Anything starting with `_` is kept for assets such as `_design`.

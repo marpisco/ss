@@ -224,7 +224,7 @@ export function renderLinks(session: SessionRow, links: LinkRow[], env: Env, not
   const create = postForm(
     session, "/dashboard/links",
     `${field({ label: "destination", name: "destination", type: "url", required: true })}${field({
-      label: "vanity (optional)", name: "vanity", hint: "letters, digits, - and _",
+      label: "vanity (optional)", name: "vanity", hint: "letters, digits, - and _; starts with a letter or digit",
     })}<div class="ss-actions">${button({ label: "create link", type: "submit", variant: "primary" })}</div>`,
   );
   return `${notes}${create}<div class="ss-scroll">${table({

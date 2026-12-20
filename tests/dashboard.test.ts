@@ -269,6 +269,16 @@ describe("rows", () => {
 });
 
 describe("links", () => {
+  it("rejects a vanity the router cannot serve (leading - or _) and keeps a servable one", async () => {
+    for (const vanity of ["-promo", "_promo", "a.b", "a".repeat(65)]) {
+      const r = await post("/dashboard/links", { destination: "https://example.com/x", vanity });
+      expect(r.status, vanity).toBe(400);
+      expect(await r.text(), vanity).toContain("the vanity may only use letters, digits, - and _");
+    }
+    expect((await post("/dashboard/links", { destination: "https://example.com/x", vanity: "p-r_o1" })).status).toBe(303);
+    expect((await call("https://nvld.dev/go/p-r_o1", { redirect: "manual" })).status).toBe(302);
+  });
+
   it("creates a link with a vanity; rejects javascript: and a colliding vanity", async () => {
     expect((await post("/dashboard/links", { destination: "https://example.com/x", vanity: "docs" })).status).toBe(303);
     expect((await call(`https://nvld.dev/go/docs`, { redirect: "manual" })).headers.get("location")).toBe("https://example.com/x");
