@@ -145,7 +145,9 @@ Re-running reads the target's rows first and follows them, not the export. A fil
 left exactly as ss has it: nothing is uploaded or written for it, so a file protected since stays only in the private
 bucket and a dashboard upload of the same name is not overwritten. D1 keeps no trace of deleted rows, so once any export
 name has a row, names without one (deleted in ss since, or not imported the first time, e.g. after a sha256 mismatch)
-are skipped and listed; `--include-missing` imports them, which brings back anything deleted since the first run.
+are skipped and listed, and the run exits non-zero; `--include-missing` imports them, which brings back anything deleted
+since the first run. If every export name has been deleted in ss, nothing marks the run as a re-run: it counts as a first
+run and imports everything again. `--dry-run` reads the rows too and lists what a re-run would skip.
 
 ## Security
 

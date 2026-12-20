@@ -4,12 +4,14 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { parseArgs } from "../src/import/args";
-import { planImport, planRerun, type ExportFile, type ExportUrl, type PlannedFile } from "../src/import/plan";
+import { importExitCode, planImport, planRerun, type ExistingRows, type ExportFile, type ExportUrl, type PlannedFile } from "../src/import/plan";
 import { toSql } from "../src/import/sql";
 import { readBackMismatches } from "../src/import/verify";
 
 const OUT_DIR = "dev/out";
 const SQL_CHUNK = 50;
+/** Room for the names of a large instance on stdout: spawnSync kills the child past its default 1 MiB. */
+const QUERY_MAX_BUFFER = 256 * 1024 * 1024;
 const ROBOTS = "User-agent: *\nDisallow: /\n";
 
 function wrangler(args: string[]): void {
@@ -20,10 +22,21 @@ function wrangler(args: string[]): void {
 /** Rows of a read-only query on the target D1, through `wrangler d1 execute --json`. */
 function query<T>(where: string[], sql: string): T[] {
   const r = spawnSync(process.execPath, ["x", "wrangler", "d1", "execute", "DB", ...where, "--json", "--command", sql],
-    { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" });
+    { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8", maxBuffer: QUERY_MAX_BUFFER });
+  if (r.error) throw new Error(`wrangler d1 execute failed: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`wrangler d1 execute failed (exit ${r.status})`);
   return (JSON.parse(r.stdout) as Array<{ results: T[] }>).flatMap((x) => x.results);
 }
+
+/** File names and link codes that already have a row in the target D1. */
+function readExisting(where: string[]): ExistingRows {
+  return {
+    files: new Set(query<{ name: string }>(where, "SELECT name FROM files").map((r) => r.name)),
+    links: new Set(query<{ code: string }>(where, "SELECT code FROM links").map((r) => r.code)),
+  };
+}
+
+const MISSING_HINT = "re-run: names without a row were skipped (deleted in ss, or not imported before); --include-missing imports them";
 
 const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -114,8 +127,18 @@ async function main(): Promise<void> {
   }
   if (bad.length > 0) console.error(`sha256 mismatch, not imported: ${bad.join(", ")}`);
   if (args.dryRun) {
+    // Preview what a re-run would skip. A local database that was never migrated has no rows to read: nothing skipped.
+    let missing = 0;
+    try {
+      const { skipped } = planRerun(plan, readExisting(where), args.includeMissing);
+      console.log(JSON.stringify({ skipped }));
+      missing = skipped.missingFiles.length + skipped.missingLinks.length;
+      if (missing > 0) console.error(MISSING_HINT);
+    } catch (e) {
+      console.error(`dry run: could not read the target's rows, no re-run preview (${(e as Error).message})`);
+    }
     console.log("dry run: nothing was uploaded or written");
-    process.exit(bad.length > 0 ? 1 : 0);
+    process.exit(importExitCode({ failedHash: bad.length, failedReadBack: 0, skippedMissing: missing }));
   }
 
   mkdirSync(OUT_DIR, { recursive: true });
@@ -123,16 +146,11 @@ async function main(): Promise<void> {
 
   // The target's rows decide, not the export: a name with a row is left as ss has it now (it may be protected since),
   // and on a re-run a name without one is skipped unless --include-missing (it may have been deleted since).
-  const existing = {
-    files: new Set(query<{ name: string }>(where, "SELECT name FROM files").map((r) => r.name)),
-    links: new Set(query<{ code: string }>(where, "SELECT code FROM links").map((r) => r.code)),
-  };
-  const { plan: rerun, skipped } = planRerun(plan, existing, args.includeMissing);
+  const { plan: rerun, skipped } = planRerun(plan, readExisting(where), args.includeMissing);
   const todo = { ...rerun, files: rerun.files.filter((f) => good.includes(f)) };
   console.log(JSON.stringify({ skipped }));
-  if (skipped.missingFiles.length + skipped.missingLinks.length > 0) {
-    console.error("re-run: names without a row were skipped (deleted in ss, or not imported before); --include-missing imports them");
-  }
+  const missing = skipped.missingFiles.length + skipped.missingLinks.length;
+  if (missing > 0) console.error(MISSING_HINT);
 
   const store = args.remote ? remoteStore(where) : await localStore(args.env);
 
@@ -166,9 +184,9 @@ async function main(): Promise<void> {
 
   console.log(JSON.stringify({
     uploaded: todo.files.length, verified: verified.length, sqlStatements: statements.length,
-    failedHash: bad.length, failedReadBack: readBack.length, rejected: plan.report.rejected.length,
+    failedHash: bad.length, failedReadBack: readBack.length, skippedMissing: missing, rejected: plan.report.rejected.length,
   }));
-  process.exit(bad.length > 0 || readBack.length > 0 ? 1 : 0);
+  process.exit(importExitCode({ failedHash: bad.length, failedReadBack: readBack.length, skippedMissing: missing }));
 }
 
 await main();

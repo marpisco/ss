@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import files from "./fixtures/export/files.json";
 import urls from "./fixtures/export/urls.json";
-import { planImport, planRerun, type ExportFile, type ExportUrl } from "../src/import/plan";
+import { importExitCode, planImport, planRerun, type ExportFile, type ExportUrl } from "../src/import/plan";
 import { sqlString, toSql } from "../src/import/sql";
 import { parseArgs } from "../src/import/args";
 import { readBackMismatches } from "../src/import/verify";
@@ -271,5 +271,13 @@ describe("re-running the import", () => {
     expect(r.plan.files.map((f) => f.row.name)).not.toContain("Pw4.png");
     expect(r.skipped.existingFiles).toEqual(["Pw4.png"]);
     expect(r.plan.links).toHaveLength(plan().links.length);
+  });
+
+  it("importExitCode: names skipped as missing fail the run, like hash and read-back mismatches", () => {
+    const ok = { failedHash: 0, failedReadBack: 0, skippedMissing: 0 };
+    expect(importExitCode(ok)).toBe(0);
+    expect(importExitCode({ ...ok, skippedMissing: 1 })).toBe(1);
+    expect(importExitCode({ ...ok, failedHash: 1 })).toBe(1);
+    expect(importExitCode({ ...ok, failedReadBack: 2 })).toBe(1);
   });
 });

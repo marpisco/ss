@@ -133,3 +133,11 @@ export function planRerun(plan: ImportPlan, existing: ExistingRows, includeMissi
   });
   return { plan: { ...plan, files, links }, skipped };
 }
+
+/**
+ * Non-zero when the import is not complete: a sha256 or read-back mismatch, or names skipped on a re-run for having no
+ * row (an interrupted first run must not look finished). Existing rows left alone and rejected rows do not count.
+ */
+export function importExitCode(r: { failedHash: number; failedReadBack: number; skippedMissing: number }): 0 | 1 {
+  return r.failedHash > 0 || r.failedReadBack > 0 || r.skippedMissing > 0 ? 1 : 0;
+}
