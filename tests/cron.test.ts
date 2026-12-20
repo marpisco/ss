@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { markReady } from "../src/db/files";
 import { addPendingPurge } from "../src/db/sessions";
 import { runScheduled } from "../src/cron";
 import { fileRow, resetDb, seedFile } from "./helpers";
@@ -54,6 +55,68 @@ describe("runScheduled", () => {
     expect(r.stale).toBe(1);
     expect(await fileRow("Half2.png")).toBeNull();
     expect(await env.PRIVATE.head("Half2.png")).toBeNull();
+  });
+
+  it("leaves a stale pending upload alone, row and object, when it turns ready after the sweep listed it", async () => {
+    await seedFile({ name: "Slow1.png", status: "pending", createdAt: NOW - 2 * 3600_000, noObject: true });
+    const db = env.DB;
+    // the upload finishes (object stored, row marked ready) right after the sweep read the stale pending rows
+    const racedDb = new Proxy(db, { get(t, p) {
+      if (p !== "prepare") { const v = Reflect.get(t, p); return typeof v === "function" ? v.bind(t) : v; }
+      return (sql: string) => {
+        const stmt = db.prepare(sql);
+        if (!sql.startsWith("SELECT name FROM files WHERE status='pending'")) return stmt;
+        return { bind: (...args: unknown[]) => {
+          const bound = stmt.bind(...args);
+          return { all: async () => {
+            const r = await bound.all();
+            await env.FILES.put("Slow1.png", "bytes");
+            expect(await markReady(db, "Slow1.png", 5)).toBe(true);
+            return r;
+          } };
+        } };
+      };
+    } });
+    const r = await runScheduled({ ...env, DB: racedDb } as Env, NOW);
+    expect(r.stale).toBe(0);
+    expect(await fileRow("Slow1.png")).toMatchObject({ status: "ready" });
+    expect(await env.FILES.head("Slow1.png")).not.toBeNull();
+  });
+
+  it("an upload that finishes while the sweep removes it cannot be marked ready, so it keeps no object either", async () => {
+    await seedFile({ name: "Slow2.png", status: "pending", createdAt: NOW - 2 * 3600_000, noObject: true });
+    const realDelete = env.FILES.delete.bind(env.FILES);
+    let ready: boolean | undefined;
+    (env.FILES as { delete: unknown }).delete = async (k: string) => {
+      if (k === "Slow2.png" && ready === undefined) {
+        await env.FILES.put("Slow2.png", "bytes");
+        ready = await markReady(env.DB, "Slow2.png", 5); // false makes storeUpload discard its object
+      }
+      return realDelete(k);
+    };
+    try {
+      expect((await runScheduled(env, NOW)).stale).toBe(1);
+    } finally {
+      (env.FILES as { delete: unknown }).delete = realDelete;
+    }
+    expect(ready).toBe(false);
+    expect(await fileRow("Slow2.png")).toBeNull();
+    expect(await env.FILES.head("Slow2.png")).toBeNull();
+  });
+
+  it("a stale pending row whose object delete fails stays pending and unclaimed, so the next run retries it", async () => {
+    await seedFile({ name: "Half3.png", status: "pending", createdAt: NOW - 2 * 3600_000 });
+    const realDelete = env.PRIVATE.delete.bind(env.PRIVATE);
+    (env.PRIVATE as { delete: unknown }).delete = async () => { throw new Error("r2 down"); };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect((await runScheduled(env, NOW)).stale).toBe(0);
+    } finally {
+      (env.PRIVATE as { delete: unknown }).delete = realDelete;
+    }
+    expect(await fileRow("Half3.png")).toMatchObject({ status: "pending", busy_since: null });
+    expect((await runScheduled(env, NOW)).stale).toBe(1);
+    expect(await fileRow("Half3.png")).toBeNull();
   });
 
   it("retries queued purges: clears them on success, keeps them on failure", async () => {

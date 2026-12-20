@@ -49,8 +49,12 @@ export async function reservePending(
 }
 
 /** False when the row is gone (e.g. swept as a stale pending upload): the caller must not keep the object. */
+/** False when the row is gone or busy (the hourly sweep is removing it): the caller then discards its object. */
 export async function markReady(db: D1Database, name: string, size: number): Promise<boolean> {
-  const res = await db.prepare("UPDATE files SET status='ready', size=? WHERE name=?").bind(size, name).run();
+  const res = await db
+    .prepare("UPDATE files SET status='ready', size=? WHERE name=? AND busy_since IS NULL")
+    .bind(size, name)
+    .run();
   return res.meta.changes === 1;
 }
 
@@ -194,6 +198,19 @@ export async function claimFile(db: D1Database, name: string, now: number, ifPri
   const res = ifPrivate === undefined
     ? await db.prepare(sql).bind(now, name).run()
     : await db.prepare(`${sql} AND private=?`).bind(now, name, ifPrivate ? 1 : 0).run();
+  return res.meta.changes === 1;
+}
+
+/**
+ * Marks a pending upload busy for the hourly sweep, only while it is still pending, older than `olderThan` and held by
+ * nothing else. Once marked, `markReady` refuses it, so an upload that finishes meanwhile discards its own object.
+ * False when it turned ready, is held, or is gone.
+ */
+export async function claimStalePending(db: D1Database, name: string, now: number, olderThan: number): Promise<boolean> {
+  const res = await db
+    .prepare("UPDATE files SET busy_since=? WHERE name=? AND busy_since IS NULL AND status='pending' AND created_at < ?")
+    .bind(now, name, olderThan)
+    .run();
   return res.meta.changes === 1;
 }
 
