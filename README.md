@@ -88,6 +88,15 @@ then set `OIDC_ISSUER` (the issuer URL), `OIDC_CLIENT_ID` (`ss` by default) and 
 ID token must carry a `groups` claim that contains `ss`. Sign in at `/auth/login`, open **tokens**, and download the
 ShareX configs from the dashboard.
 
+ss is built for one person. The `ss` group is checked only at sign-in: upload tokens do not expire and a dashboard
+session lasts 7 days, so removing someone from the group does not stop a token or session they already have, and their
+files and short links stay up. To cut someone off, also revoke their tokens and sessions in D1, where `<sub>` is their
+user id at the provider (add `--env <name>` for a named environment):
+
+```
+bunx wrangler d1 execute DB --remote --command "UPDATE upload_tokens SET revoked_at = unixepoch() * 1000 WHERE owner_id = '<sub>' AND revoked_at IS NULL; DELETE FROM sessions WHERE owner_id = '<sub>';"
+```
+
 ### 4. Restyle
 
 - **Tokens:** edit `theme.css`. It is loaded after the design CSS on every page and is empty by default. Override the
