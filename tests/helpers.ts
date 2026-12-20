@@ -71,6 +71,22 @@ export async function call(url: string, init?: RequestInit, vars?: Partial<Env>)
   return res;
 }
 
+/**
+ * An in-memory stand-in for a rate-limit binding: `limit` successful calls per key, then `success: false`. The local
+ * binding counts in fixed wall-clock windows (epoch = floor(Date.now() / (period * 1000))), so a test whose attempts
+ * cross a minute boundary sees the counter reset. This one has no clock, but counts the exact key the Worker builds.
+ */
+export function memoryLimiter(limit: number): RateLimit {
+  const counts = new Map<string, number>();
+  return {
+    limit: async ({ key }: { key: string }) => {
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return { success: n <= limit };
+    },
+  } as unknown as RateLimit;
+}
+
 export const fileRow = (name: string) =>
   env.DB.prepare("SELECT * FROM files WHERE name=?").bind(name).first<Record<string, unknown>>();
 export const linkRow = (code: string) =>
