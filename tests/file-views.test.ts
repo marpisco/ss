@@ -173,17 +173,37 @@ describe("grid view", () => {
     expect(card("Sec1.png")).toContain('<span class="ss-card-private">private</span>');
   });
 
-  it("has a sort row with the same params, the active one marked with its arrow", async () => {
+  it("has a sort row with the same params, the active one marked with its arrow and a link that reverses it", async () => {
     await seedFile({ name: "Pub1.png" });
     const html = await page("/dashboard?view=grid&sort=views&order=asc&q=Pub");
     const row = /<p class="ss-sort[^"]*">.*?<\/p>/s.exec(html)![0];
-    expect(row).toContain('<span class="ss-switch-current" aria-current="true">views ↑</span>');
+    expect(row).toMatch(/<a class="ss-sort-link ss-sort-link--active" aria-current="true" href="[^"]*">views ↑<\/a>/);
     expect(row).toContain(">last viewed</a>");
     const links = filesLinks(row).map(params);
     // the default sort (created, newest first) leaves sort and order out of its link
-    expect(links.map((p) => p.sort ?? "created")).toEqual(["file", "size", "created", "viewed"]);
+    expect(links.map((p) => p.sort ?? "created")).toEqual(["file", "size", "views", "created", "viewed"]);
     for (const p of links) expect(p).toMatchObject({ view: "grid", q: "Pub" });
+    // the active sort flips its order; the others start at their own
+    expect(links[2]).toMatchObject({ sort: "views", order: "desc" });
+    expect(links[1]).toMatchObject({ sort: "size", order: "desc" });
     expect(html).not.toContain('<table class="d-table">');
+  });
+
+  it("the active sort link drops the page and keeps view and q", async () => {
+    await seedFile({ name: "Pub1.png" });
+    const links = filesLinks(/<p class="ss-sort[^"]*">.*?<\/p>/s.exec(await page("/dashboard?view=grid&q=Pub&page=2"))![0]).map(params);
+    const active = links.find((p) => p.sort === "created");
+    expect(active).toMatchObject({ order: "asc", view: "grid", q: "Pub" });
+    expect(active).not.toHaveProperty("page");
+  });
+
+  it("the sort row in list view (narrow screens) has the same reversing link", async () => {
+    await seedFile({ name: "Pub1.png" });
+    const html = await page("/dashboard?view=list&sort=size&order=desc");
+    const row = /<p class="ss-sort[^"]*">.*?<\/p>/s.exec(html)![0];
+    expect(row).toContain('aria-current="true"');
+    const active = filesLinks(row).map(params).find((p) => p.sort === "size");
+    expect(active).toMatchObject({ order: "asc", view: "list" });
   });
 
   it("escapes names in cards and tiles", async () => {

@@ -95,8 +95,12 @@ const SORT_LABEL: Record<FileSort, string> = { file: "file", size: "size", views
 
 /** `sort: file size views created last viewed`: the grid's sort control, and the list's on narrow screens (no headers). */
 function sortRow(s: FileListState, cls = ""): string {
-  const items = FILE_SORTS.map((c) =>
-    c === s.sort ? current(`${SORT_LABEL[c]} ${ARROW[s.order]}`) : switchLink(SORT_LABEL[c], filesHref(s, sortChange(s, c))));
+  const items = FILE_SORTS.map((c) => {
+    const href = filesHref(s, sortChange(s, c));
+    return c === s.sort
+      ? `<a class="ss-sort-link ss-sort-link--active" aria-current="true" href="${escapeHtml(href)}">${SORT_LABEL[c]} ${ARROW[s.order]}</a>`
+      : switchLink(SORT_LABEL[c], href);
+  });
   return `<p class="ss-sort ss-meta${cls}">sort: ${items.join("")}</p>`;
 }
 
