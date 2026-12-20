@@ -1,6 +1,8 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteFile } from "../src/lib/deleteFile";
+import { findAny } from "../src/db/files";
+import { applyFileProtection } from "../src/lib/protection";
 import { publicFileUrls, purgeUrls } from "../src/lib/purge";
 import { call, fileRow, resetDb, seedFile, ZIPLINE_HASH } from "./helpers";
 
@@ -141,5 +143,34 @@ describe("deleteFile", () => {
     expect(await caches.default.match(new Request("https://nvld.dev/view/Pub1.png"))).toBeTruthy();
     await deleteFile(env, "Pub1.png", 5000, fakeFetch().impl);
     expect(await caches.default.match(new Request("https://nvld.dev/view/Pub1.png"))).toBeUndefined();
+  });
+
+  // /view/%50ub1.png routes to Pub1.png: it must share the canonical cache entry, the one the purge drops.
+  const VARIANT = "https://nvld.dev/view/%50ub1.png";
+
+  it("a percent-encoded /view variant is not served from cache after a delete", async () => {
+    await seedFile({ name: "Pub1.png" });
+    expect((await call(VARIANT)).status).toBe(200);
+    expect((await call(VARIANT)).headers.get("x-ss-cache")).toBe("hit");
+    await deleteFile(env, "Pub1.png", 5000, fakeFetch().impl);
+    const after = await call(VARIANT);
+    expect(after.headers.get("x-ss-cache")).toBeNull();
+    expect(after.status).toBe(404);
+  });
+
+  it("a percent-encoded /view variant is not served from cache after the file is protected", async () => {
+    vi.stubGlobal("fetch", fakeFetch().impl);
+    try {
+      await seedFile({ name: "Pub1.png" });
+      expect((await call(VARIANT)).status).toBe(200);
+      const file = (await findAny(env.DB, "Pub1.png"))!;
+      expect(await applyFileProtection(env, file, { passwordHash: ZIPLINE_HASH, maxViews: null }, 5000)).toBe("done");
+      const after = await call(VARIANT);
+      expect(after.headers.get("x-ss-cache")).toBeNull();
+      expect(after.headers.get("cache-control")).toBe("private, no-store");
+      expect(await after.text()).toContain("protected by a password");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -3,6 +3,7 @@ import { addView, consumeView, findReady, isSealed, type FileRow } from "../db/f
 import { addLinkView, consumeLinkView, findEnabledLink } from "../db/links";
 import { htmlResponse, NO_STORE, redirect } from "../lib/http";
 import { previewKind } from "../lib/mime";
+import { viewPageUrl } from "../lib/purge";
 import { streamObject } from "../lib/stream";
 import { hasUnlock, makeViewGrant } from "../lib/unlock";
 import type { ValueRoute } from "../router";
@@ -31,7 +32,7 @@ async function viewPublic(file: FileRow, request: Request, env: Env, ctx: Execut
   const cacheable = preview === null;
   const res = htmlResponse(html, 200, env, { "cache-control": cacheable ? VIEW_CACHE_CONTROL : NO_STORE });
   if (request.method !== "HEAD") {
-    if (cacheable) ctx.waitUntil(caches.default.put(cacheKey(request), res.clone()));
+    if (cacheable) ctx.waitUntil(caches.default.put(cacheKey(env, file.name), res.clone()));
     ctx.waitUntil(addView(env.DB, file.name, Date.now()));
   }
   res.headers.set("x-ss-cache", "miss");
@@ -55,15 +56,14 @@ async function viewProtected(file: FileRow, request: Request, env: Env): Promise
   return htmlResponse(html, 200, env, headers);
 }
 
-/** The cache key ignores the query string, so tracking parameters share one entry. */
-function cacheKey(request: Request): Request {
-  const url = new URL(request.url);
-  url.search = "";
-  return new Request(url.toString(), { method: "GET" });
-}
+/**
+ * The cache key is the canonical view URL of the routed name, never the raw request URL: every query string and
+ * percent-encoded spelling of a name shares one entry, the one purgeFileCaches drops on protect and delete.
+ */
+const cacheKey = (env: Env, name: string): Request => new Request(viewPageUrl(env, name), { method: "GET" });
 
 async function handleView(name: string, request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const hit = await caches.default.match(cacheKey(request));
+  const hit = await caches.default.match(cacheKey(env, name));
   if (hit) {
     if (request.method !== "HEAD") ctx.waitUntil(addView(env.DB, name, Date.now()));
     const out = new Response(hit.body, hit);
