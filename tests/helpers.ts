@@ -1,6 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import worker from "../src/index";
+import wranglerRaw from "../wrangler.jsonc?raw";
 
 const TABLES = ["files", "links", "upload_tokens", "sessions", "oidc_flows", "pending_purges"];
 
@@ -85,6 +86,15 @@ export function memoryLimiter(limit: number): RateLimit {
       return { success: n <= limit };
     },
   } as unknown as RateLimit;
+}
+
+/** The wrangler.jsonc template's limit for a rate-limit binding, so the stubs cannot drift from the configured numbers. */
+export function configuredLimiter(name: "PASSWORD_LIMITER" | "PASSWORD_TARGET_LIMITER"): RateLimit {
+  // wrangler.jsonc only has whole-line comments, so dropping them leaves plain JSON
+  const config = JSON.parse(wranglerRaw.replace(/^\s*\/\/.*$/gm, "")) as { ratelimits: { name: string; simple: { limit: number } }[] };
+  const entry = config.ratelimits.find((r) => r.name === name);
+  if (!entry) throw new Error(`no ${name} in wrangler.jsonc`);
+  return memoryLimiter(entry.simple.limit);
 }
 
 export const fileRow = (name: string) =>

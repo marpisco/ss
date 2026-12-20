@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeUnlockCookie, makeViewGrant } from "../src/lib/unlock";
-import { call, fileRow, linkRow, memoryLimiter, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
+import { call, configuredLimiter, fileRow, linkRow, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
 
 // share links live on nvld.dev; the app host only redirects them (see tests/share-host.test.ts)
 const SS = "https://nvld.dev";
@@ -293,9 +293,9 @@ describe("protected files", () => {
 
   it("rate limits password attempts: 429 after 5 per minute for one IP and file", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
-    // In-memory limiter (the production limit of 5) so this test checks what the Worker does with the binding's answer,
+    // In-memory limiter (the limit configured in wrangler.jsonc) so this test checks what the Worker does with the binding's answer,
     // not the wall-clock minute the real binding counts in.
-    const PASSWORD_LIMITER = memoryLimiter(5);
+    const PASSWORD_LIMITER = configuredLimiter("PASSWORD_LIMITER");
     const post = (ip: string) => call(`${SS}/view/Sec1.png`, {
       method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": ip },
     }, { PASSWORD_LIMITER });
@@ -304,13 +304,19 @@ describe("protected files", () => {
     expect(statuses.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);
     expect(statuses.slice(5)).toEqual([429, 429]);
     expect((await post("203.0.113.10")).status).toBe(401);
+    // the per-IP budget is per file: the limited address can still try another file
+    await seedFile({ name: "Sec2.png", passwordHash: ZIPLINE_HASH });
+    const otherFile = await call(`${SS}/view/Sec2.png`, {
+      method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": "203.0.113.9" },
+    }, { PASSWORD_LIMITER });
+    expect(otherFile.status).toBe(401);
   });
 
   it("rate limits per target as well: 20 attempts per minute on one file, whatever the address", async () => {
     await seedFile({ name: "Tgt1.png", passwordHash: ZIPLINE_HASH });
     // no password field: refused before argon2, so the test stays fast; the limiters still count it
-    // in-memory limiters at the production limits (5 per IP and file, 20 per file): see memoryLimiter
-    const limiters = { PASSWORD_LIMITER: memoryLimiter(5), PASSWORD_TARGET_LIMITER: memoryLimiter(20) };
+    // in-memory limiters at the limits configured in wrangler.jsonc (see configuredLimiter)
+    const limiters = { PASSWORD_LIMITER: configuredLimiter("PASSWORD_LIMITER"), PASSWORD_TARGET_LIMITER: configuredLimiter("PASSWORD_TARGET_LIMITER") };
     const attempt = (i: number) => call(`${SS}/view/Tgt1.png`, {
       method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": `192.0.2.${i}` },
     }, limiters);
@@ -318,11 +324,17 @@ describe("protected files", () => {
     for (let i = 1; i <= 21; i++) statuses.push((await attempt(i)).status);
     expect(statuses.slice(0, 20)).toEqual(Array(20).fill(401));
     expect(statuses[20]).toBe(429);
+    // the target budget is per file: another file, from a fresh address, still has all of its own
+    await seedFile({ name: "Tgt2.png", passwordHash: ZIPLINE_HASH });
+    const otherFile = await call(`${SS}/view/Tgt2.png`, {
+      method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": "192.0.2.200" },
+    }, limiters);
+    expect(otherFile.status).toBe(401);
   });
 
   it("keys IPv6 addresses by their /64", async () => {
     await seedFile({ name: "Six1.png", passwordHash: ZIPLINE_HASH });
-    const limiters = { PASSWORD_LIMITER: memoryLimiter(5) };
+    const limiters = { PASSWORD_LIMITER: configuredLimiter("PASSWORD_LIMITER") };
     const attempt = (ip: string) => call(`${SS}/view/Six1.png`, {
       method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": ip },
     }, limiters);
