@@ -293,17 +293,25 @@ describe("protected files", () => {
 
   it("rate limits password attempts: 429 after 5 per minute for one IP and file", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
-    const attempt = () => call(`${SS}/view/Sec1.png`, {
-      method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": "203.0.113.9" },
-    });
+    // The local binding counts in fixed wall-clock minutes (epoch = floor(Date.now() / 60000)), so a run that crosses a
+    // minute boundary mid-test (argon2 makes 7 attempts slow) resets the counter. Count in memory instead, with the
+    // production limit of 5, so this test checks what the Worker does with the binding's answer, not the clock.
+    const counts = new Map<string, number>();
+    const PASSWORD_LIMITER = {
+      limit: async ({ key }: { key: string }) => {
+        const n = (counts.get(key) ?? 0) + 1;
+        counts.set(key, n);
+        return { success: n <= 5 };
+      },
+    } as unknown as RateLimit;
+    const post = (ip: string) => call(`${SS}/view/Sec1.png`, {
+      method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": ip },
+    }, { PASSWORD_LIMITER });
     const statuses: number[] = [];
-    for (let i = 0; i < 7; i++) statuses.push((await attempt()).status);
+    for (let i = 0; i < 7; i++) statuses.push((await post("203.0.113.9")).status);
     expect(statuses.slice(0, 5)).toEqual([401, 401, 401, 401, 401]);
     expect(statuses.slice(5)).toEqual([429, 429]);
-    const other = await call(`${SS}/view/Sec1.png`, {
-      method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": "203.0.113.10" },
-    });
-    expect(other.status).toBe(401);
+    expect((await post("203.0.113.10")).status).toBe(401);
   });
 
   it("rate limits per target as well: 20 attempts per minute on one file, whatever the address", async () => {
