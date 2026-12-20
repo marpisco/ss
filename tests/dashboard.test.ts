@@ -55,6 +55,15 @@ describe("access", () => {
 });
 
 describe("files", () => {
+  it("shows the empty list, not a 500, for a page number far beyond SQLite's integer range", async () => {
+    await seedFile({ name: "A.png" });
+    for (const page of ["99999999999999999999", "184467440737095516"]) {
+      const r = await get(`/dashboard?page=${page}`);
+      expect(r.status, page).toBe(200);
+      expect(await r.text(), page).toContain("no files yet");
+    }
+  });
+
   it("lists only the owner's files, public and protected, newest first, and filters with ?q=", async () => {
     await seedFile({ name: "Old1.png", createdAt: 1000, originalName: "alpha.png" });
     await seedFile({ name: "New1.png", createdAt: 3000, originalName: "beta.png", passwordHash: ZIPLINE_HASH });
