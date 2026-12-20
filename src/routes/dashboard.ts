@@ -11,7 +11,7 @@ import { readFileListState, viewCookie } from "../lib/fileList";
 import { json, NO_STORE, redirect } from "../lib/http";
 import { hashPassword } from "../lib/password";
 import { applyFileProtection, type Protection } from "../lib/protection";
-import { randomCode, isValidName } from "../lib/names";
+import { randomCode, isValidName, isValidVanity } from "../lib/names";
 import { streamObject } from "../lib/stream";
 import { errorPage } from "../views/errors";
 import {
@@ -21,7 +21,6 @@ import { buildSxcu } from "../views/sxcu";
 import { validateDestination } from "./shorten";
 import { storeUpload } from "./upload";
 
-const VANITY = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PASSWORD_LENGTH = 1024;
 const MAX_VIEW_LIMIT = 1_000_000_000;
 
@@ -172,8 +171,8 @@ async function linkRoutes(
     if (!destination || destination.length > MAX_DESTINATION_LENGTH) {
       return linksPage(session, env, errorNotice("the destination must be an http or https URL"), 400);
     }
-    if (vanityRaw && !VANITY.test(vanityRaw)) {
-      return linksPage(session, env, errorNotice("the vanity may only use letters, digits, - and _"), 400);
+    if (vanityRaw && !isValidVanity(vanityRaw)) {
+      return linksPage(session, env, errorNotice("the vanity may only use letters, digits, - and _, and must start with a letter or digit"), 400);
     }
     const link = await createLink(env.DB, {
       code: randomCode(), vanity: vanityRaw || null, destination, ownerId: session.ownerId, now: Date.now(),
