@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getPlatformProxy } from "wrangler";
 import { parseArgs } from "../src/import/args";
-import { planImport, type ExportFile, type ExportUrl, type PlannedFile } from "../src/import/plan";
+import { planImport, planRerun, type ExportFile, type ExportUrl, type PlannedFile } from "../src/import/plan";
 import { toSql } from "../src/import/sql";
 import { readBackMismatches } from "../src/import/verify";
 
@@ -15,6 +15,14 @@ const ROBOTS = "User-agent: *\nDisallow: /\n";
 function wrangler(args: string[]): void {
   const r = spawnSync(process.execPath, ["x", "wrangler", ...args], { stdio: "inherit" }) // no shell: values contain spaces and quotes;
   if (r.status !== 0) throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed (exit ${r.status})`);
+}
+
+/** Rows of a read-only query on the target D1, through `wrangler d1 execute --json`. */
+function query<T>(where: string[], sql: string): T[] {
+  const r = spawnSync(process.execPath, ["x", "wrangler", "d1", "execute", "DB", ...where, "--json", "--command", sql],
+    { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`wrangler d1 execute failed (exit ${r.status})`);
+  return (JSON.parse(r.stdout) as Array<{ results: T[] }>).flatMap((x) => x.results);
 }
 
 const sha256Of = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -112,30 +120,44 @@ async function main(): Promise<void> {
 
   mkdirSync(OUT_DIR, { recursive: true });
   if (!args.remote) wrangler(["d1", "migrations", "apply", "DB", ...where]);
+
+  // The target's rows decide, not the export: a name with a row is left as ss has it now (it may be protected since),
+  // and on a re-run a name without one is skipped unless --include-missing (it may have been deleted since).
+  const existing = {
+    files: new Set(query<{ name: string }>(where, "SELECT name FROM files").map((r) => r.name)),
+    links: new Set(query<{ code: string }>(where, "SELECT code FROM links").map((r) => r.code)),
+  };
+  const { plan: rerun, skipped } = planRerun(plan, existing, args.includeMissing);
+  const todo = { ...rerun, files: rerun.files.filter((f) => good.includes(f)) };
+  console.log(JSON.stringify({ skipped }));
+  if (skipped.missingFiles.length + skipped.missingLinks.length > 0) {
+    console.error("re-run: names without a row were skipped (deleted in ss, or not imported before); --include-missing imports them");
+  }
+
   const store = args.remote ? remoteStore(where) : await localStore(args.env);
 
   const robots = join(OUT_DIR, "robots.txt");
   writeFileSync(robots, ROBOTS);
   await store.put("ss-files", "robots.txt", robots, { contentType: "text/plain; charset=utf-8", cacheControl: "public, max-age=86400" });
 
-  for (const f of good) {
+  for (const f of todo.files) {
     await store.put(f.bucket, f.row.name, join(args.exportDir, "files", f.row.name),
       { contentType: f.contentType, disposition: f.contentDisposition, cacheControl: f.cacheControl });
   }
 
   // Read every object back from R2 and compare with the export before any row points at it.
   const stored = new Map<string, string | null>();
-  for (const f of good) stored.set(`${f.bucket}/${f.row.name}`, await store.sha256(f.bucket, f.row.name));
+  for (const f of todo.files) stored.set(`${f.bucket}/${f.row.name}`, await store.sha256(f.bucket, f.row.name));
   await store.close();
   const readBack = readBackMismatches(
-    good.map((f) => ({ bucket: f.bucket, name: f.row.name, sha256: bySha.get(f.row.name)! })),
+    todo.files.map((f) => ({ bucket: f.bucket, name: f.row.name, sha256: bySha.get(f.row.name)! })),
     (bucket, name) => stored.get(`${bucket}/${name}`) ?? null,
   );
   if (readBack.length > 0) console.error(`read-back check failed: ${JSON.stringify(readBack)}`);
   const broken = new Set(readBack.map((r) => r.name));
-  const verified = good.filter((f) => !broken.has(f.row.name));
+  const verified = todo.files.filter((f) => !broken.has(f.row.name));
 
-  const statements = toSql({ ...plan, files: verified });
+  const statements = toSql({ ...todo, files: verified });
   for (let i = 0; i < statements.length; i += SQL_CHUNK) {
     const chunk = join(OUT_DIR, `import-${String(i / SQL_CHUNK).padStart(3, "0")}.sql`);
     writeFileSync(chunk, `${statements.slice(i, i + SQL_CHUNK).join("\n")}\n`);
@@ -143,7 +165,7 @@ async function main(): Promise<void> {
   }
 
   console.log(JSON.stringify({
-    uploaded: good.length, verified: verified.length, sqlStatements: statements.length,
+    uploaded: todo.files.length, verified: verified.length, sqlStatements: statements.length,
     failedHash: bad.length, failedReadBack: readBack.length, rejected: plan.report.rejected.length,
   }));
   process.exit(bad.length > 0 || readBack.length > 0 ? 1 : 0);

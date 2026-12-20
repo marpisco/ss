@@ -2,10 +2,13 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import files from "./fixtures/export/files.json";
 import urls from "./fixtures/export/urls.json";
-import { planImport, type ExportFile, type ExportUrl } from "../src/import/plan";
+import { planImport, planRerun, type ExportFile, type ExportUrl } from "../src/import/plan";
 import { sqlString, toSql } from "../src/import/sql";
 import { parseArgs } from "../src/import/args";
 import { readBackMismatches } from "../src/import/verify";
+import { findAny } from "../src/db/files";
+import { applyFileProtection } from "../src/lib/protection";
+import { deleteFile } from "../src/lib/deleteFile";
 import { call, resetDb } from "./helpers";
 
 const NOW = Date.parse("2026-12-19T12:00:00Z");
@@ -206,7 +209,8 @@ describe("readBackMismatches", () => {
 
 describe("parseArgs", () => {
   it("accepts a valid command line", () => {
-    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--dry-run"])).toEqual({ exportDir: "dir", owner: OWNER, remote: false, dryRun: true });
+    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--dry-run"])).toEqual({ exportDir: "dir", owner: OWNER, remote: false, dryRun: true, includeMissing: false });
+    expect(parseArgs(["--export", "dir", "--owner", OWNER, "--include-missing"]).includeMissing).toBe(true);
     expect(parseArgs(["--export", "dir", "--owner", OWNER, "--remote"]).remote).toBe(true);
   });
   it("passes the target environment through (an instance in a named wrangler environment)", () => {
@@ -218,5 +222,54 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["--export", "d", "--owner", "usr_nope"])).toThrow(/owner/);
     expect(() => parseArgs(["--owner", OWNER])).toThrow(/--export/);
     expect(() => parseArgs(["--export", "d"])).toThrow(/--owner/);
+  });
+});
+
+describe("re-running the import", () => {
+  const noPurge = { ...env, PURGE_ZONES: "" } as Env;
+  const names = async (sql: string) => new Set((await env.DB.prepare(sql).all<{ n: string }>()).results.map((r) => r.n));
+  // what scripts/import-zipline.ts main() does, against the test D1 and R2: read the rows, put, insert
+  async function runImport(includeMissing = false) {
+    const existing = { files: await names("SELECT name AS n FROM files"), links: await names("SELECT code AS n FROM links") };
+    const { plan: p, skipped } = planRerun(plan(), existing, includeMissing);
+    for (const f of p.files) {
+      await (f.bucket === "ss-files" ? env.FILES : env.PRIVATE).put(f.row.name, `bytes-of-${f.row.name}`);
+    }
+    await exec(toSql(p));
+    return skipped;
+  }
+
+  it("keeps a file protected since the first run out of the public bucket", async () => {
+    await runImport();
+    const row = (await findAny(env.DB, "Pub1.png"))!;
+    expect(await applyFileProtection(noPurge, row, { passwordHash: PHC, maxViews: null }, NOW)).toBe("done");
+    await runImport();
+    expect((await findAny(env.DB, "Pub1.png"))!.private).toBe(true);
+    expect(await env.FILES.head("Pub1.png")).toBeNull();
+    expect(await env.PRIVATE.head("Pub1.png")).not.toBeNull();
+  });
+
+  it("does not bring back a file or link deleted since the first run, unless --include-missing", async () => {
+    await runImport();
+    expect(await deleteFile(noPurge, "Pub1.png", NOW)).toBe("deleted");
+    await env.DB.prepare("DELETE FROM links WHERE code = 'abc123'").run();
+    const skipped = await runImport();
+    expect(skipped.missingFiles).toEqual(["Pub1.png"]);
+    expect(skipped.missingLinks).toEqual(["abc123"]);
+    expect(await findAny(env.DB, "Pub1.png")).toBeNull();
+    expect(await env.FILES.head("Pub1.png")).toBeNull();
+    expect(await env.DB.prepare("SELECT 1 FROM links WHERE code = 'abc123'").first()).toBeNull();
+    await runImport(true);
+    expect(await findAny(env.DB, "Pub1.png")).not.toBeNull();
+    expect(await env.FILES.head("Pub1.png")).not.toBeNull();
+  });
+
+  it("planRerun: a first run imports everything; a name with a row is never uploaded again", () => {
+    const none = { files: new Set<string>(), links: new Set<string>() };
+    expect(planRerun(plan(), none, false).plan.files).toHaveLength(plan().files.length);
+    const r = planRerun(plan(), { files: new Set(["Pw4.png"]), links: new Set<string>() }, true);
+    expect(r.plan.files.map((f) => f.row.name)).not.toContain("Pw4.png");
+    expect(r.skipped.existingFiles).toEqual(["Pw4.png"]);
+    expect(r.plan.links).toHaveLength(plan().links.length);
   });
 });
