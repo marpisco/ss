@@ -30,6 +30,13 @@ describe("wrangler.jsonc template (top level, what the Deploy button deploys)", 
     });
   });
 
+  it("sets the password limiters to 5 per IP and file and 20 per file, per 60 s (the share tests stub these values)", () => {
+    expect(template.ratelimits).toEqual([
+      { name: "PASSWORD_LIMITER", namespace_id: "1001", simple: { limit: 5, period: 60 } },
+      { name: "PASSWORD_TARGET_LIMITER", namespace_id: "1002", simple: { limit: 20, period: 60 } },
+    ]);
+  });
+
   it("applies the D1 migrations by binding after the deploy that creates the database", () => {
     expect(pkg.scripts.deploy).toBe("wrangler deploy && wrangler d1 migrations apply DB --remote");
   });
