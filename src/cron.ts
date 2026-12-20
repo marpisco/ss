@@ -1,5 +1,5 @@
 import { CRON_BATCH, PENDING_UPLOAD_MAX_AGE_MS, STUCK_BUSY_MAX_AGE_MS } from "./config";
-import { deleteRow, listExpired, listStalePending, listStuck } from "./db/files";
+import { claimStalePending, deleteRow, listExpired, listStalePending, listStuck, releaseFile } from "./db/files";
 import { clearPendingPurge, listPendingPurges, sweepExpired } from "./db/sessions";
 import { deleteFile } from "./lib/deleteFile";
 import { settleFile } from "./lib/protection";
@@ -35,12 +35,20 @@ export async function runScheduled(
   }
 
   let stale = 0;
-  for (const name of await listStalePending(env.DB, now - PENDING_UPLOAD_MAX_AGE_MS, CRON_BATCH)) {
+  const staleBefore = now - PENDING_UPLOAD_MAX_AGE_MS;
+  for (const name of await listStalePending(env.DB, staleBefore, CRON_BATCH)) {
     try {
-      // a missing object is not an error in R2; dashboard uploads with protection write to ss-private
-      await env.FILES.delete(name);
-      await env.PRIVATE.delete(name);
-      await deleteRow(env.DB, name);
+      // the list may be stale already: an upload that turned ready since keeps its row and object
+      if (!(await claimStalePending(env.DB, name, now, staleBefore))) continue;
+      try {
+        // a missing object is not an error in R2; dashboard uploads with protection write to ss-private
+        await env.FILES.delete(name);
+        await env.PRIVATE.delete(name);
+        await deleteRow(env.DB, name);
+      } catch (e) {
+        await releaseFile(env.DB, name).catch(() => undefined);
+        throw e;
+      }
       stale++;
     } catch (e) {
       logFailure("stale", name, e);
