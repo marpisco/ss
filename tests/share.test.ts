@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeUnlockCookie, makeViewGrant } from "../src/lib/unlock";
-import { call, fileRow, linkRow, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
+import { call, fileRow, linkRow, memoryLimiter, resetDb, seedFile, seedLink, ZIPLINE_HASH, ZIPLINE_PASSWORD } from "./helpers";
 
 // share links live on nvld.dev; the app host only redirects them (see tests/share-host.test.ts)
 const SS = "https://nvld.dev";
@@ -293,17 +293,9 @@ describe("protected files", () => {
 
   it("rate limits password attempts: 429 after 5 per minute for one IP and file", async () => {
     await seedFile({ name: "Sec1.png", passwordHash: ZIPLINE_HASH });
-    // The local binding counts in fixed wall-clock minutes (epoch = floor(Date.now() / 60000)), so a run that crosses a
-    // minute boundary mid-test (argon2 makes 7 attempts slow) resets the counter. Count in memory instead, with the
-    // production limit of 5, so this test checks what the Worker does with the binding's answer, not the clock.
-    const counts = new Map<string, number>();
-    const PASSWORD_LIMITER = {
-      limit: async ({ key }: { key: string }) => {
-        const n = (counts.get(key) ?? 0) + 1;
-        counts.set(key, n);
-        return { success: n <= 5 };
-      },
-    } as unknown as RateLimit;
+    // In-memory limiter (the production limit of 5) so this test checks what the Worker does with the binding's answer,
+    // not the wall-clock minute the real binding counts in.
+    const PASSWORD_LIMITER = memoryLimiter(5);
     const post = (ip: string) => call(`${SS}/view/Sec1.png`, {
       method: "POST", body: new URLSearchParams({ password: "nope" }), headers: { "cf-connecting-ip": ip },
     }, { PASSWORD_LIMITER });
@@ -317,9 +309,11 @@ describe("protected files", () => {
   it("rate limits per target as well: 20 attempts per minute on one file, whatever the address", async () => {
     await seedFile({ name: "Tgt1.png", passwordHash: ZIPLINE_HASH });
     // no password field: refused before argon2, so the test stays fast; the limiters still count it
+    // in-memory limiters at the production limits (5 per IP and file, 20 per file): see memoryLimiter
+    const limiters = { PASSWORD_LIMITER: memoryLimiter(5), PASSWORD_TARGET_LIMITER: memoryLimiter(20) };
     const attempt = (i: number) => call(`${SS}/view/Tgt1.png`, {
       method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": `192.0.2.${i}` },
-    });
+    }, limiters);
     const statuses: number[] = [];
     for (let i = 1; i <= 21; i++) statuses.push((await attempt(i)).status);
     expect(statuses.slice(0, 20)).toEqual(Array(20).fill(401));
@@ -328,9 +322,10 @@ describe("protected files", () => {
 
   it("keys IPv6 addresses by their /64", async () => {
     await seedFile({ name: "Six1.png", passwordHash: ZIPLINE_HASH });
+    const limiters = { PASSWORD_LIMITER: memoryLimiter(5) };
     const attempt = (ip: string) => call(`${SS}/view/Six1.png`, {
       method: "POST", body: new URLSearchParams({}), headers: { "cf-connecting-ip": ip },
-    });
+    }, limiters);
     const statuses: number[] = [];
     for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:0db8:0001:0002:0:0:0:3", "2001:db8:1:2:aaaa::4", "2001:db8:1:2::5"]) {
       statuses.push((await attempt(ip)).status);
