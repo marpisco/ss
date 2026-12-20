@@ -106,3 +106,30 @@ export function planImport(files: ExportFile[], urls: ExportUrl[], owner: string
   }
   return { files: plannedFiles, links, report };
 }
+
+/** Names that already have a row in the target D1: file names and link codes. */
+export type ExistingRows = { files: ReadonlySet<string>; links: ReadonlySet<string> };
+export type RerunSkips = { existingFiles: string[]; existingLinks: string[]; missingFiles: string[]; missingLinks: string[] };
+
+/**
+ * The last decision before anything is uploaded or written, made from the target's current rows.
+ * A name that already has a row is ss's now: it may have been protected, unprotected or replaced since, so its object
+ * and row are left alone (no upload, no insert). D1 keeps no trace of a deleted row, so once any export name has a row
+ * (this is a re-run) a name without one may have been deleted on purpose: it is skipped too, unless `includeMissing`
+ * (then deleted files and links come back). A first run, with none of the export's names in D1, imports everything.
+ */
+export function planRerun(plan: ImportPlan, existing: ExistingRows, includeMissing: boolean): { plan: ImportPlan; skipped: RerunSkips } {
+  const rerun = plan.files.some((f) => existing.files.has(f.row.name)) || plan.links.some((l) => existing.links.has(l.code));
+  const skipped: RerunSkips = { existingFiles: [], existingLinks: [], missingFiles: [], missingLinks: [] };
+  const files = plan.files.filter((f) => {
+    if (existing.files.has(f.row.name)) { skipped.existingFiles.push(f.row.name); return false; }
+    if (rerun && !includeMissing) { skipped.missingFiles.push(f.row.name); return false; }
+    return true;
+  });
+  const links = plan.links.filter((l) => {
+    if (existing.links.has(l.code)) { skipped.existingLinks.push(l.code); return false; }
+    if (rerun && !includeMissing) { skipped.missingLinks.push(l.code); return false; }
+    return true;
+  });
+  return { plan: { ...plan, files, links }, skipped };
+}

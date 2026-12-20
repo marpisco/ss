@@ -131,15 +131,21 @@ Vars: see the table above. Secrets (Worker secrets, `.dev.vars` locally): `OIDC_
 ## Import from Zipline
 
 ```
-bun scripts/import-zipline.ts --export <dir> --owner <authUserId> [--remote] [--env <name>] [--dry-run]
+bun scripts/import-zipline.ts --export <dir> --owner <authUserId> [--remote] [--env <name>] [--dry-run] [--include-missing]
 ```
 
 Reads `files.json`, `urls.json` and `files/<name>` from the export, checks every sha256, uploads to R2 and writes D1 rows.
 `--env` targets an instance in a named environment. Remotely the buckets are `ss-files` and `ss-private`, the names a
 Worker called `ss` gets. Expired files are skipped. Password or view-limited files go to the private bucket with their
-argon2 hash. Safe to re-run. Rows are rejected and listed in the report when a link code or vanity is not routable or
+argon2 hash. Rows are rejected and listed in the report when a link code or vanity is not routable or
 collides, or a password hash is not argon2 within m <= 65536, t <= 10, p <= 4. Every uploaded object is read back and
 its sha256 compared; a mismatch gets no row and the run exits non-zero.
+
+Re-running reads the target's rows first and follows them, not the export. A file or link that already has a row is
+left exactly as ss has it: nothing is uploaded or written for it, so a file protected since stays only in the private
+bucket and a dashboard upload of the same name is not overwritten. D1 keeps no trace of deleted rows, so once any export
+name has a row, names without one (deleted in ss since, or not imported the first time, e.g. after a sha256 mismatch)
+are skipped and listed; `--include-missing` imports them, which brings back anything deleted since the first run.
 
 ## Security
 
