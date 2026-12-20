@@ -1,5 +1,5 @@
 import { readCookie } from "../auth/session";
-import { VIEW_COOKIE, VIEW_COOKIE_MAX_AGE_S } from "../config";
+import { MAX_PAGE, VIEW_COOKIE, VIEW_COOKIE_MAX_AGE_S } from "../config";
 import { DEFAULT_SORT, FIRST_ORDER, parseFileSort, type FileSort, type SortOrder } from "../db/files";
 
 export const FILE_VIEWS = ["list", "grid"] as const;
@@ -18,7 +18,7 @@ export function readFileListState(request: Request): { state: FileListState; rem
   const fromUrl = p.get("view");
   const fromCookie = readCookie(request, VIEW_COOKIE);
   const view = isView(fromUrl) ? fromUrl : isView(fromCookie) ? fromCookie : "list";
-  const page = Math.max(1, Number.parseInt(p.get("page") ?? "1", 10) || 1);
+  const page = Math.min(MAX_PAGE, Math.max(1, Number.parseInt(p.get("page") ?? "1", 10) || 1));
   return {
     state: { view, ...parseFileSort(p.get("sort"), p.get("order")), q: p.get("q") ?? "", page },
     remember: isView(fromUrl) && fromUrl !== fromCookie ? fromUrl : null,
