@@ -27,10 +27,15 @@ function zoneFor(env: Env, host: string): string | null {
   return null;
 }
 
+/**
+ * The one URL a public view page is cached under, whatever spelling of the name the request used
+ * (/view/%50ub1.png is Pub1.png): the Cache API key in src/routes/share.ts and the purge below both use it.
+ */
+export const viewPageUrl = (env: Env, name: string): string => `${env.SHARE_BASE_URL}/view/${encodeURIComponent(name)}`;
+
 /** Every URL a public file can be cached under: the bytes and the view page. */
 export function publicFileUrls(env: Env, name: string): string[] {
-  const n = encodeURIComponent(name);
-  return [`${env.FILES_BASE_URL}/${n}`, `${env.SHARE_BASE_URL}/view/${n}`];
+  return [`${env.FILES_BASE_URL}/${encodeURIComponent(name)}`, viewPageUrl(env, name)];
 }
 
 /** The bytes on nvld.dev by prefix: purge by URL misses `?query` variants of the same object. */
