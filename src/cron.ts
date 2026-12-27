@@ -1,9 +1,10 @@
 import { CRON_BATCH, PENDING_UPLOAD_MAX_AGE_MS, STUCK_BUSY_MAX_AGE_MS } from "./config";
-import { claimStalePending, deleteRow, listExpired, listStalePending, listStuck } from "./db/files";
+import { claimStalePending, findAny, listExpired, listStalePending, listStuck } from "./db/files";
 import { clearPendingPurge, listPendingPurges, sweepExpired } from "./db/sessions";
 import { deleteFile } from "./lib/deleteFile";
 import { settleFile } from "./lib/protection";
 import { purgeUrls } from "./lib/purge";
+import { discardUpload } from "./routes/chunkedUpload";
 
 const logFailure = (step: string, name: string, e: unknown) =>
   console.error(JSON.stringify({ event: "cron_failed", step, name, error: String(e) }));
@@ -40,12 +41,11 @@ export async function runScheduled(
     try {
       // the list may be stale already: an upload that turned ready since keeps its row and object
       if (!(await claimStalePending(env.DB, name, now, staleBefore))) continue;
-      // a missing object is not an error in R2; dashboard uploads with protection write to ss-private.
+      // Aborts a chunked upload, and a missing object is not an error in R2.
       // On a failure the row stays busy: releasing it could let the upload mark it ready with its object gone.
       // The stuck-busy step above releases it an hour later and that run sweeps it again.
-      await env.FILES.delete(name);
-      await env.PRIVATE.delete(name);
-      await deleteRow(env.DB, name);
+      const file = await findAny(env.DB, name);
+      if (file) await discardUpload(env, file);
       stale++;
     } catch (e) {
       logFailure("stale", name, e);

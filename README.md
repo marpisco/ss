@@ -24,6 +24,9 @@ Files with a password or a view limit live in a second, private bucket and are o
 no caching. Public view pages are cached at the edge, and deleting or protecting a file purges them. An hourly job removes
 expired files and unfinished uploads, settles protection moves that stopped half-way, and retries purges that failed. Every response carries `noindex`.
 
+The dashboard sends files over 64 MiB in chunks, up to 625 GiB each. ShareX and `/api/upload` send one request per
+file, so they stop at 100 MB: Cloudflare caps a request body.
+
 TypeScript, D1, two R2 buckets, static assets and a Cron Trigger. The look comes from `@marpisco/design`.
 
 ## Make it yours

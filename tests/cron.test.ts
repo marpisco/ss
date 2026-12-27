@@ -129,6 +129,27 @@ describe("runScheduled", () => {
     expect(await env.FILES.head("Half4.png")).toBeNull();
   });
 
+  async function seedChunked(name: string, lastPartAt: number): Promise<R2MultipartUpload> {
+    await seedFile({ name, status: "pending", createdAt: NOW - 2 * 3600_000, noObject: true });
+    const upload = await env.FILES.createMultipartUpload(name);
+    await env.DB.prepare("UPDATE files SET upload_id=?, last_part_at=? WHERE name=?").bind(upload.uploadId, lastPartAt, name).run();
+    return upload;
+  }
+
+  it("keeps a long upload that had a chunk recently", async () => {
+    const upload = await seedChunked("Long1.zip", NOW - 10 * 60_000);
+    expect((await runScheduled(env, NOW)).stale).toBe(0);
+    expect(await fileRow("Long1.zip")).toMatchObject({ status: "pending", busy_since: null });
+    await upload.uploadPart(1, "still open");
+  });
+
+  it("an hour after the last chunk it removes the row and aborts the multipart upload", async () => {
+    const upload = await seedChunked("Long2.zip", NOW - 61 * 60_000);
+    expect((await runScheduled(env, NOW)).stale).toBe(1);
+    expect(await fileRow("Long2.zip")).toBeNull();
+    await expect(upload.uploadPart(1, "late")).rejects.toThrow();
+  });
+
   it("retries queued purges: clears them on success, keeps them on failure", async () => {
     await addPendingPurge(env.DB, "https://nvld.dev/A.png", 1);
     failPurge = true;

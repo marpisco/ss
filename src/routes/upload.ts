@@ -27,6 +27,44 @@ async function discard(env: Env, bucket: R2Bucket, name: string): Promise<void> 
   await deleteRow(env.DB, name).catch(() => undefined);
 }
 
+/**
+ * The pending row an upload starts with: a fresh name, the type from the file name (never the client's Content-Type
+ * alone) and the name it downloads as. Null when no free name was found.
+ */
+export async function reserveUpload(
+  request: Request, env: Env, o: { ownerId: string; isPrivate: boolean; now: number },
+): Promise<{ name: string; type: string; downloadName: string } | null> {
+  const filename = decodeFilenameHeader(request.headers.get("x-filename"));
+  const ext = extensionFor(filename, request.headers.get("content-type"));
+  const type = contentTypeForExtension(ext); // an unknown extension is octet-stream
+  const original = filename ? sanitizeOriginalName(filename) : "";
+
+  const name = await reserveUniqueName(env.DB, {
+    ext, ownerId: o.ownerId, originalName: original || "upload", type, now: o.now, private: o.isPrivate,
+  });
+  if (!name) return null;
+  if (!original) await env.DB.prepare("UPDATE files SET original_name=? WHERE name=?").bind(name, name).run();
+  return { name, type, downloadName: original || name };
+}
+
+export const objectMetadata = (type: string, downloadName: string, isPrivate: boolean): R2HTTPMetadata => ({
+  contentType: type,
+  contentDisposition: contentDisposition(downloadName),
+  // private objects are only streamed by the Worker with no-store; they never carry a public cache header
+  ...(isPrivate ? {} : { cacheControl: PUBLIC_FILE_CACHE_CONTROL }),
+});
+
+/** R2 needs a known length: FixedLengthStream also fails the write if the body is shorter or longer. Never buffers. */
+export async function streamKnownLength<T>(
+  body: ReadableStream, length: number, write: (stream: ReadableStream) => Promise<T>,
+): Promise<T> {
+  const fixed = new FixedLengthStream(length);
+  const piped = body.pipeTo(fixed.writable).catch(() => undefined);
+  const result = await write(fixed.readable);
+  await piped;
+  return result;
+}
+
 export type Stored = { name: string; type: string };
 
 /**
@@ -43,32 +81,14 @@ export async function storeUpload(
   if (length > MAX_UPLOAD_BYTES) return json({ error: "too_large" }, 413);
   if (length === 0 || !request.body) return json({ error: "empty_file" }, 400);
 
-  const rawType = request.headers.get("content-type");
-  const filename = decodeFilenameHeader(request.headers.get("x-filename"));
-  const ext = extensionFor(filename, rawType);
-  const type = contentTypeForExtension(ext); // never the client's Content-Type: an unknown extension is octet-stream
-  const original = filename ? sanitizeOriginalName(filename) : "";
-
-  const name = await reserveUniqueName(env.DB, {
-    ext, ownerId: o.ownerId, originalName: original || "upload", type, now: o.now, private: o.isPrivate,
-  });
-  if (!name) return json({ error: "name_unavailable" }, 503);
-  if (!original) await env.DB.prepare("UPDATE files SET original_name=? WHERE name=?").bind(name, name).run();
+  const reserved = await reserveUpload(request, env, o);
+  if (!reserved) return json({ error: "name_unavailable" }, 503);
+  const { name, type, downloadName } = reserved;
 
   const bucket = o.isPrivate ? env.PRIVATE : env.FILES;
-  // R2 needs a known length: FixedLengthStream also fails the write if the body is shorter or longer.
-  const fixed = new FixedLengthStream(length);
-  const piped = request.body.pipeTo(fixed.writable).catch(() => undefined);
   try {
-    await bucket.put(name, fixed.readable, {
-      httpMetadata: {
-        contentType: type,
-        contentDisposition: contentDisposition(original || name),
-        // private objects are only streamed by the Worker with no-store; they never carry a public cache header
-        ...(o.isPrivate ? {} : { cacheControl: PUBLIC_FILE_CACHE_CONTROL }),
-      },
-    });
-    await piped;
+    const httpMetadata = objectMetadata(type, downloadName, o.isPrivate);
+    await streamKnownLength(request.body, length, (body) => bucket.put(name, body, { httpMetadata }));
   } catch {
     await discard(env, bucket, name);
     return json({ error: "upload_failed" }, 500);

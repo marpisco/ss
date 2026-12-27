@@ -1,4 +1,15 @@
+/** One request body: Cloudflare caps it at 100 MB on Free and Pro, so ShareX and small dashboard files stop here. */
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** Larger dashboard files go as an R2 multipart upload: chunks of this size, the last one shorter. */
+export const UPLOAD_PART_BYTES = 64 * 1024 * 1024;
+/** R2's most parts in one multipart upload. */
+export const MAX_UPLOAD_PARTS = 10_000;
+export const MAX_CHUNKED_BYTES = UPLOAD_PART_BYTES * MAX_UPLOAD_PARTS;
+/** An R2 etag is far shorter; bounds what a finish request may send back. */
+export const MAX_ETAG_LENGTH = 200;
+/** The most one R2 put takes; a larger object is copied between buckets in ranges of COPY_PART_BYTES. */
+export const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3;
+export const COPY_PART_BYTES = 4 * 1024 ** 3;
 export const NAME_LENGTH = 6;
 export const NAME_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 export const NAME_RETRIES = 5;

@@ -15,18 +15,22 @@ export type FileRow = {
   maxViews: number | null;
   /** The last counted view (view page opened), null when never viewed since the column existed. */
   lastViewedAt: number | null;
+  /** The open R2 multipart upload of a pending chunked upload, else null. Never sent to the browser. */
+  uploadId: string | null;
 };
 
 type Raw = {
   name: string; owner_id: string; original_name: string; type: string; size: number;
   private: number; status: "pending" | "ready"; views: number; created_at: number;
   deletes_at: number | null; password_hash: string | null; max_views: number | null; last_viewed_at: number | null;
+  upload_id: string | null;
 };
 
 const toRow = (r: Raw): FileRow => ({
   name: r.name, ownerId: r.owner_id, originalName: r.original_name, type: r.type, size: r.size,
   private: r.private === 1, status: r.status, views: r.views, createdAt: r.created_at,
   deletesAt: r.deletes_at, passwordHash: r.password_hash, maxViews: r.max_views, lastViewedAt: r.last_viewed_at,
+  uploadId: r.upload_id,
 });
 
 const one = async (stmt: D1PreparedStatement): Promise<FileRow | null> => {
@@ -48,14 +52,35 @@ export async function reservePending(
   return res.meta.changes === 1;
 }
 
-/** False when the row is gone or busy (the hourly sweep is removing it): the caller then discards its object. */
-export async function markReady(db: D1Database, name: string, size: number): Promise<boolean> {
+/**
+ * False when the row is gone or held by someone else (the hourly sweep is removing it): the caller then discards its
+ * object. `claim` is the busy mark the caller itself put there with claimUpload; it is cleared with the upload fields.
+ */
+export async function markReady(db: D1Database, name: string, size: number, claim: number | null = null): Promise<boolean> {
   const res = await db
-    .prepare("UPDATE files SET status='ready', size=? WHERE name=? AND busy_since IS NULL")
-    .bind(size, name)
+    .prepare(
+      `UPDATE files SET status='ready', size=?, upload_id=NULL, last_part_at=NULL, busy_since=NULL
+       WHERE name=? AND busy_since IS ?`,
+    )
+    .bind(size, name, claim)
     .run();
   return res.meta.changes === 1;
 }
+
+/** Puts the multipart upload on its pending row, with the declared size the chunks are checked against. */
+export async function setUpload(db: D1Database, name: string, uploadId: string, size: number, now: number): Promise<void> {
+  await db.prepare("UPDATE files SET upload_id=?, size=?, last_part_at=? WHERE name=?").bind(uploadId, size, now, name).run();
+}
+
+const OPEN_UPLOAD = "name=? AND owner_id=? AND status='pending' AND busy_since IS NULL AND upload_id IS NOT NULL";
+
+/** Keeps a chunked upload alive against the hourly sweep. Null unless this owner has it open. */
+export const touchUpload = (db: D1Database, name: string, ownerId: string, now: number) =>
+  one(db.prepare(`UPDATE files SET last_part_at=? WHERE ${OPEN_UPLOAD} RETURNING *`).bind(now, name, ownerId));
+
+/** Holds an open upload for a finish or an abort. Null unless this owner has it open and nobody holds it. */
+export const claimUpload = (db: D1Database, name: string, ownerId: string, now: number) =>
+  one(db.prepare(`UPDATE files SET busy_since=? WHERE ${OPEN_UPLOAD} RETURNING *`).bind(now, name, ownerId));
 
 export const findPublicReady = (db: D1Database, name: string) =>
   one(db.prepare("SELECT * FROM files WHERE name=? AND private=0 AND status='ready'").bind(name));
@@ -157,7 +182,7 @@ export async function listExpired(db: D1Database, now: number, limit: number): P
 
 export async function listStalePending(db: D1Database, olderThan: number, limit: number): Promise<string[]> {
   const r = await db
-    .prepare("SELECT name FROM files WHERE status='pending' AND created_at < ? LIMIT ?")
+    .prepare("SELECT name FROM files WHERE status='pending' AND COALESCE(last_part_at, created_at) < ? LIMIT ?")
     .bind(olderThan, limit)
     .all<{ name: string }>();
   return r.results.map((x) => x.name);
@@ -201,20 +226,22 @@ export async function claimFile(db: D1Database, name: string, now: number, ifPri
 }
 
 /**
- * Marks a pending upload busy for the hourly sweep, only while it is still pending, older than `olderThan` and held by
+ * Marks a pending upload busy for the hourly sweep, only while it is still pending, untouched since `olderThan` and held by
  * nothing else. Once marked, `markReady` refuses it, so an upload that finishes meanwhile discards its own object.
  * False when it turned ready, is held, or is gone.
  */
 export async function claimStalePending(db: D1Database, name: string, now: number, olderThan: number): Promise<boolean> {
   const res = await db
-    .prepare("UPDATE files SET busy_since=? WHERE name=? AND busy_since IS NULL AND status='pending' AND created_at < ?")
+    .prepare("UPDATE files SET busy_since=? WHERE name=? AND busy_since IS NULL AND status='pending' AND COALESCE(last_part_at, created_at) < ?")
     .bind(now, name, olderThan)
     .run();
   return res.meta.changes === 1;
 }
 
-export async function releaseFile(db: D1Database, name: string): Promise<void> {
-  await db.prepare("UPDATE files SET busy_since=NULL WHERE name=?").bind(name).run();
+/** With `claim`, only that holder's own mark: a later one stays. */
+export async function releaseFile(db: D1Database, name: string, claim?: number): Promise<void> {
+  const sql = "UPDATE files SET busy_since=NULL WHERE name=?";
+  await (claim === undefined ? db.prepare(sql).bind(name) : db.prepare(`${sql} AND busy_since=?`).bind(name, claim)).run();
 }
 
 /** Rows marked busy since before `olderThan`: a Worker died half-way through a move or a delete. */

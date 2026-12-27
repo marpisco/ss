@@ -1,4 +1,5 @@
-// Dashboard upload. Each file goes as a raw body to the upload endpoint, with the CSRF token in a header.
+// Dashboard upload. Each file goes as a raw body to the upload endpoint, with the CSRF token in a header; a file over
+// the part size goes in chunks (start, one request per chunk, finish) and only the failed chunk is sent again.
 // When protection is asked for, the file is stored straight in the private bucket and then protected by a form
 // POST, so a password only ever travels in a request body, never in a header or a URL.
 (() => {
@@ -15,11 +16,16 @@
   const field = (name) => form.elements.namedItem(name);
   const csrf = field("csrf").value;
   const maxBytes = Number(form.dataset.maxBytes);
+  const partBytes = Number(form.dataset.partBytes);
   const defaultHint = chosen.textContent;
+  // the limit is written once, in the page's hint
+  const maxSize = defaultHint.replace(/^up to | each$/g, "");
+  const RETRY_WAITS_MS = [1000, 2000, 4000, 8000];
   let files = [];
 
   const UPLOAD_ERRORS = {
-    too_large: "too large, the limit is 100 MiB",
+    too_large: `too large, the limit is ${maxSize}`,
+    upload_gone: "the upload expired, start it again",
     empty_file: "the file is empty",
     signed_out: "signed out, sign in again",
     refused: "refused, reload the page and try again",
@@ -131,19 +137,82 @@
     flash(document.execCommand("copy") ? "copied" : "copy failed");
   }
 
-  function sendFile(file, protect, onProgress) {
+  function post(url, { body, setup, onProgress } = {}) {
     return new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/dashboard/upload");
+      xhr.open("POST", url);
       xhr.setRequestHeader("x-csrf-token", csrf);
-      xhr.setRequestHeader("x-filename", encodeURIComponent(file.name));
-      if (protect) xhr.setRequestHeader("x-protected", "1");
+      if (setup) setup(xhr);
       xhr.responseType = "json";
-      xhr.upload.addEventListener("progress", (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); });
+      if (onProgress) xhr.upload.addEventListener("progress", (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); });
       xhr.addEventListener("load", () => resolve({ status: xhr.status, body: xhr.response || {} }));
       xhr.addEventListener("error", () => resolve({ status: 0, body: {} }));
-      xhr.send(file);
+      xhr.send(body);
     });
+  }
+
+  function describe(xhr, file, protect) {
+    xhr.setRequestHeader("x-filename", encodeURIComponent(file.name));
+    if (protect) xhr.setRequestHeader("x-protected", "1");
+  }
+
+  function showProgress(row, sent, total) {
+    const pct = Math.floor((sent / total) * 100);
+    row.progress(pct);
+    row.status(`uploading ${pct}%`);
+  }
+
+  const sendWhole = (file, protect, row) => post("/dashboard/upload", {
+    body: file,
+    setup: (xhr) => describe(xhr, file, protect),
+    onProgress: (sent, total) => showProgress(row, sent, total),
+  });
+
+  /** For requests safe to repeat: a chunk, or finish. Waits longer after each network or server failure. */
+  async function withRetry(row, attempt) {
+    for (let i = 0; ; i++) {
+      const res = await attempt();
+      const again = res.status === 0 || res.status === 408 || res.status === 429 || res.status >= 500;
+      if (!again || i === RETRY_WAITS_MS.length) return res;
+      row.status("connection problem, retrying");
+      await new Promise((resolve) => setTimeout(resolve, RETRY_WAITS_MS[i]));
+    }
+  }
+
+  const withQuery = (path, params) => `${path}?${new URLSearchParams(params)}`;
+
+  /** Answers like sendWhole: the finish answer, or the first one that could not be got past. */
+  async function sendChunked(file, protect, row) {
+    // not retried: a lost answer would leave a second upload open
+    const started = await post("/dashboard/upload/start", {
+      setup: (xhr) => {
+        describe(xhr, file, protect);
+        xhr.setRequestHeader("x-upload-size", String(file.size));
+        // names the type of a file without an extension; a whole-file request carries it by itself
+        if (file.type) xhr.setRequestHeader("content-type", file.type);
+      },
+    });
+    if (started.status !== 200 || !started.body.name) return started;
+    const { name, parts } = started.body;
+    const size = started.body.partBytes;
+    const etags = [];
+    let res;
+    for (let n = 1; n <= parts; n++) {
+      const offset = (n - 1) * size;
+      const body = file.slice(offset, offset + size);
+      const onProgress = (sent) => showProgress(row, offset + sent, file.size);
+      res = await withRetry(row, () => post(withQuery("/dashboard/upload/part", { name, part: n }), { body, onProgress }));
+      if (res.status !== 200 || !res.body.etag) break;
+      etags.push(res.body.etag);
+    }
+    if (etags.length === parts) {
+      row.status("finishing");
+      const body = JSON.stringify({ etags });
+      res = await withRetry(row, () => post(withQuery("/dashboard/upload/finish", { name }), { body }));
+      if (res.status === 200 && res.body.name) return res;
+    }
+    await post(withQuery("/dashboard/upload/abort", { name }));
+    return res;
   }
 
   async function protectFile(name, p) {
@@ -162,7 +231,7 @@
     if (file.size > maxBytes) { row.fail(); row.status(UPLOAD_ERRORS.too_large, "error"); return; }
     if (file.size === 0) { row.fail(); row.status(UPLOAD_ERRORS.empty_file, "error"); return; }
     row.status("uploading 0%");
-    const res = await sendFile(file, p.protect, (pct) => { row.progress(pct); row.status(`uploading ${pct}%`); });
+    const res = await (file.size > partBytes ? sendChunked : sendWhole)(file, p.protect, row);
     if (res.status !== 200 || !res.body.name) {
       row.fail();
       row.status(UPLOAD_ERRORS[res.body.error] || "upload failed, try again", "error");

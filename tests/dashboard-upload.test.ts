@@ -295,7 +295,8 @@ describe("the files page", () => {
   it("has a $ upload section: multiple file input in a drop zone, password, confirmation, view limit, upload button, results", async () => {
     const html = await (await page()).text();
     expect(html).toMatch(/<span class="d-section-sign">\$<\/span> upload<\/div>/);
-    expect(html).toMatch(/<form id="ss-upload"[^>]* data-max-bytes="104857600"/);
+    expect(html).toMatch(/<form id="ss-upload"[^>]* data-max-bytes="671088640000" data-part-bytes="67108864"/);
+    expect(html).toContain("up to 625 GiB each");
     expect(html).toMatch(/<input [^>]*type="file"[^>]*multiple/);
     expect(html).toContain('class="ss-drop"');
     for (const name of ["password", "password_confirm", "max_views"]) expect(html).toContain(`name="${name}"`);
@@ -342,10 +343,21 @@ describe("the upload script", () => {
     expect(res.headers.get("content-type")).toMatch(/javascript/);
   });
 
-  it("only sends the CSRF token, the file name and the protected flag as headers", async () => {
+  it("only sends the CSRF token, the file name and type, the protected flag and a chunked upload's size as headers", async () => {
     const names = [...(await script()).matchAll(/setRequestHeader\("([^"]+)"/g)].map((m) => m[1]);
-    expect(new Set(names)).toEqual(new Set(["x-csrf-token", "x-filename", "x-protected"]));
+    expect(new Set(names)).toEqual(new Set(["x-csrf-token", "x-filename", "x-protected", "x-upload-size", "content-type"]));
     expect(await script()).not.toMatch(/headers\s*:/);
+  });
+
+  it("takes the size limit in its message from the page's hint", async () => {
+    const js = await script();
+    expect(js).not.toMatch(/\d+ [KMG]iB/);
+    expect(js).toContain("the upload expired, start it again");
+  });
+
+  it("puts only the upload name and chunk number in a query", async () => {
+    const queries = [...(await script()).matchAll(/withQuery\("[^"]+", \{([^}]*)\}/g)].map((m) => m[1]!.trim());
+    expect(queries).toEqual(["name, part: n", "name", "name"]);
   });
 
   it("sends the password only in the body of the protect form POST, never in a URL", async () => {

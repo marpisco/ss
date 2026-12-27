@@ -1,12 +1,10 @@
 import { escapeHtml, linkButton, section } from "@marpisco/design";
 import type { FileRow } from "../db/files";
+import { formatSize } from "../lib/format";
 import { previewKind } from "../lib/mime";
 import { layout } from "./layout";
 
 export type TextPreview = { text: string; truncated: boolean };
-
-const formatSize = (n: number): string =>
-  n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`;
 
 /**
  * `mediaUrl` is where the bytes come from: nvld.dev for public files, /view/<name>/file for protected ones.
