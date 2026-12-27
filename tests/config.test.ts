@@ -57,7 +57,6 @@ describe("wrangler.jsonc env.production (the live instance)", () => {
       { pattern: "nvld.dev/go/*", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/ss.css", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/_design/*", zone_name: "nvld.dev" },
-      { pattern: "ss-preview.nvld.dev", custom_domain: true, enabled: false, previews_enabled: true },
     ]);
   });
 
@@ -84,9 +83,9 @@ describe("wrangler.jsonc env.production (the live instance)", () => {
     });
   });
 
-  it("has no workers.dev or preview URLs", () => {
+  it("has no workers.dev URL, but previews on workers.dev", () => {
     expect(production.workers_dev).toBe(false);
-    expect(production.preview_urls).toBe(false);
+    expect(production.preview_urls).toBe(true);
   });
 });
 
