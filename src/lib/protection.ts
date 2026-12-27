@@ -1,15 +1,38 @@
-import { PUBLIC_FILE_CACHE_CONTROL } from "../config";
+import { COPY_PART_BYTES, MAX_SINGLE_PUT_BYTES, PUBLIC_FILE_CACHE_CONTROL } from "../config";
 import { claimFile, findAny, releaseFile, setProtection, type FileRow } from "../db/files";
 import { purgeFileCaches } from "./purge";
 
 export type Protection = { passwordHash: string | null; maxViews: number | null };
 
-async function copyObject(from: R2Bucket, to: R2Bucket, name: string, cacheControl?: string): Promise<void> {
-  const obj = await from.get(name);
-  if (!obj) throw new Error(`object ${name} is missing`);
-  await to.put(name, obj.body, {
-    httpMetadata: { ...obj.httpMetadata, cacheControl },
-  });
+/** One put takes at most `single` bytes, so a larger object is copied as a multipart upload in `part` ranges. */
+export async function copyObject(
+  from: R2Bucket, to: R2Bucket, name: string, cacheControl?: string,
+  limits = { single: MAX_SINGLE_PUT_BYTES, part: COPY_PART_BYTES },
+): Promise<void> {
+  const missing = () => new Error(`object ${name} is missing`);
+  const source = await from.head(name);
+  if (!source) throw missing();
+  const httpMetadata = { ...source.httpMetadata, cacheControl };
+  if (source.size <= limits.single) {
+    const obj = await from.get(name);
+    if (!obj) throw missing();
+    await to.put(name, obj.body, { httpMetadata });
+    return;
+  }
+  const upload = await to.createMultipartUpload(name, { httpMetadata });
+  try {
+    const parts: R2UploadedPart[] = [];
+    for (let offset = 0; offset < source.size; offset += limits.part) {
+      const range = { offset, length: Math.min(limits.part, source.size - offset) };
+      const obj = await from.get(name, { range });
+      if (!obj) throw missing();
+      parts.push(await upload.uploadPart(parts.length + 1, obj.body));
+    }
+    await upload.complete(parts);
+  } catch (e) {
+    await upload.abort().catch(() => undefined);
+    throw e;
+  }
 }
 
 /**

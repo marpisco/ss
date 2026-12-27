@@ -18,6 +18,7 @@ import {
   accessLabel, dashboardPage, errorNotice, renderFileDetail, renderFiles, renderLinkDetail, renderLinks, renderTokens,
 } from "../views/dashboard";
 import { buildSxcu } from "../views/sxcu";
+import { handleChunkedUpload, type ChunkedStep } from "./chunkedUpload";
 import { validateDestination } from "./shorten";
 import { storeUpload } from "./upload";
 
@@ -240,13 +241,18 @@ async function dashboardUpload(request: Request, session: SessionRow, env: Env):
 
 export async function handleDashboard(path: string, request: Request, env: Env): Promise<Response> {
   const session = await currentSession(request, env, Date.now());
+  const chunked = /^\/dashboard\/upload\/(start|part|finish|abort)$/.exec(path)?.[1] as ChunkedStep | undefined;
   // the upload page's requests come from script: an answer it can read, not a redirect to the sign-in page
-  if (!session && (path === "/dashboard/upload" || /^\/dashboard\/files\/[^/]+\/protect$/.test(path))) {
+  if (!session && (path === "/dashboard/upload" || chunked || /^\/dashboard\/files\/[^/]+\/protect$/.test(path))) {
     return json({ error: "signed_out" }, 401);
   }
   if (!session) return redirect("/auth/login", 302, { "cache-control": NO_STORE });
 
   if (path === "/dashboard/upload") return request.method === "POST" ? dashboardUpload(request, session, env) : notFound(env);
+
+  if (chunked) {
+    return request.method === "POST" ? handleChunkedUpload(chunked, request, new URL(request.url), session, env) : notFound(env);
+  }
 
   if (path === "/dashboard") return request.method === "GET" ? filesHome(request, session, env) : notFound(env);
   const files = /^\/dashboard\/files\/([^/]+)(\/content|\/delete|\/protection|\/protect|\/make-private|\/make-public)?$/.exec(path);

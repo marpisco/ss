@@ -1,10 +1,11 @@
 import { button, escapeHtml, field, inlineForm, linkButton, notice, section, table } from "@marpisco/design";
-import { MAX_UPLOAD_BYTES, PAGE_SIZE } from "../config";
+import { MAX_CHUNKED_BYTES, PAGE_SIZE, UPLOAD_PART_BYTES } from "../config";
 import { FILE_SORTS, type FileRow, type FileSort, type SortOrder } from "../db/files";
 import type { LinkRow } from "../db/links";
 import type { SessionRow } from "../db/sessions";
 import type { TokenRow } from "../db/tokens";
 import { FILE_VIEWS, filesHref, isDefaultSort, sortChange, type FileListState } from "../lib/fileList";
+import { formatSize } from "../lib/format";
 import { htmlResponse } from "../lib/http";
 import { previewKind } from "../lib/mime";
 import { buildSxcu } from "./sxcu";
@@ -16,10 +17,6 @@ const csrfField = (s: SessionRow) => `<input type="hidden" name="csrf" value="${
 const postForm = (s: SessionRow, action: string, inner: string, cls = "") =>
   `<form method="post" action="${escapeHtml(action)}"${cls ? ` class="${cls}"` : ""}>${csrfField(s)}${inner}</form>`;
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ");
-
-function formatSize(n: number): string {
-  return n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KiB` : `${(n / 1048576).toFixed(1)} MiB`;
-}
 
 export function accessLabel(p: { passwordHash: string | null; maxViews: number | null; views: number; private?: boolean }): string {
   const parts: string[] = [];
@@ -60,11 +57,11 @@ function rowActions(session: SessionRow, openHref: string, editHref: string, del
  * so the password fields can never land in a URL.
  */
 function uploadSection(session: SessionRow): string {
-  const mib = Math.round(MAX_UPLOAD_BYTES / 1048576);
-  const form = `<form id="ss-upload" class="ss-upload-form" method="post" action="/dashboard/upload" data-max-bytes="${MAX_UPLOAD_BYTES}" hidden>${csrfField(session)}` +
+  const gib = MAX_CHUNKED_BYTES / 1024 ** 3;
+  const form = `<form id="ss-upload" class="ss-upload-form" method="post" action="/dashboard/upload" data-max-bytes="${MAX_CHUNKED_BYTES}" data-part-bytes="${UPLOAD_PART_BYTES}" hidden>${csrfField(session)}` +
     `<input class="ss-file" id="f-files" name="files" type="file" multiple>` +
     `<label class="ss-drop" for="f-files"><span>drop files here or <span class="ss-drop-pick">choose files</span></span>` +
-    `<span class="d-hint ss-drop-chosen">up to ${mib} MiB each</span></label>` +
+    `<span class="d-hint ss-drop-chosen">up to ${gib} GiB each</span></label>` +
     `<div class="d-row ss-upload-row">${field({ label: "password (optional)", name: "password", type: "password", autocomplete: "new-password" })}${field({
       label: "confirm password", name: "password_confirm", type: "password", autocomplete: "new-password",
     })}</div>${field({

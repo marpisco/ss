@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runScheduled } from "../src/cron";
 import { findAny } from "../src/db/files";
 import { deleteFile } from "../src/lib/deleteFile";
-import { applyFileProtection } from "../src/lib/protection";
+import { applyFileProtection, copyObject } from "../src/lib/protection";
 import { call, fileRow, resetDb, seedFile, signIn, ZIPLINE_HASH } from "./helpers";
 
 const NOW = 10_000_000;
@@ -244,5 +244,45 @@ describe("cron settles moves left half-way", () => {
     expect(r.expired).toBe(0);
     expect(await fileRow("Exp1.png")).not.toBeNull();
     expect(await keys(env.FILES)).toEqual(["Exp1.png"]);
+  });
+});
+
+describe("copying an object too large for one put", () => {
+  const MiB = 1024 * 1024;
+  const LIMITS = { single: 5 * MiB, part: 5 * MiB };
+  const big = Uint8Array.from({ length: 11 * MiB }, (_, i) => i % 251);
+  const seed = () => env.FILES.put("Big1.zip", big, {
+    httpMetadata: { contentType: "application/zip", contentDisposition: 'inline; filename="b.zip"' },
+  });
+  const hash = async (b: ArrayBuffer | Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", b));
+
+  it("copies it in parts with the same bytes and metadata", async () => {
+    await seed();
+    await copyObject(env.FILES, env.PRIVATE, "Big1.zip", "public, max-age=1", LIMITS);
+    const obj = (await env.PRIVATE.get("Big1.zip"))!;
+    expect(obj.etag).toMatch(/-3$/);
+    expect(obj.httpMetadata).toMatchObject({
+      contentType: "application/zip", contentDisposition: 'inline; filename="b.zip"', cacheControl: "public, max-age=1",
+    });
+    expect(await hash(await obj.arrayBuffer())).toEqual(await hash(big));
+  });
+
+  it("aborts the target upload when a part fails and leaves the source", async () => {
+    await seed();
+    let aborted = false;
+    const to = {
+      createMultipartUpload: async (key: string, o?: R2MultipartOptions) => {
+        const real = await env.PRIVATE.createMultipartUpload(key, o);
+        return {
+          uploadPart: async () => { throw new Error("r2 down"); },
+          abort: async () => { aborted = true; await real.abort(); },
+          complete: real.complete.bind(real),
+        };
+      },
+    } as unknown as R2Bucket;
+    await expect(copyObject(env.FILES, to, "Big1.zip", undefined, LIMITS)).rejects.toThrow("r2 down");
+    expect(aborted).toBe(true);
+    expect((await env.FILES.head("Big1.zip"))!.size).toBe(big.length);
+    expect(await env.PRIVATE.head("Big1.zip")).toBeNull();
   });
 });
