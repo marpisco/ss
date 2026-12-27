@@ -57,6 +57,7 @@ describe("wrangler.jsonc env.production (the live instance)", () => {
       { pattern: "nvld.dev/go/*", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/ss.css", zone_name: "nvld.dev" },
       { pattern: "nvld.dev/_design/*", zone_name: "nvld.dev" },
+      { pattern: "ss-preview.nvld.dev", custom_domain: true, enabled: false, previews_enabled: true },
     ]);
   });
 
@@ -86,6 +87,41 @@ describe("wrangler.jsonc env.production (the live instance)", () => {
   it("has no workers.dev or preview URLs", () => {
     expect(production.workers_dev).toBe(false);
     expect(production.preview_urls).toBe(false);
+  });
+});
+
+describe("wrangler.jsonc previews (branch previews of the live instance, on test data)", () => {
+  type Bound = { binding?: string; name?: string };
+  const names = (list: unknown) => (list as Bound[]).map((b) => b.binding ?? b.name).sort();
+  const previews = production.previews as Section;
+  const previewEnv = (config.env as Record<string, Section>).preview!;
+
+  it("binds the same D1, R2, rate limiter and var names as production", () => {
+    for (const key of ["d1_databases", "r2_buckets", "ratelimits"]) {
+      expect(names(previews[key])).toEqual(names(production[key]));
+    }
+    expect(Object.keys(previews.vars).sort()).toEqual(Object.keys(production.vars).sort());
+  });
+
+  it("uses only test data, its own limiter namespaces and its own sign-in client", () => {
+    expect(previews.d1_databases).toEqual([
+      { binding: "DB", database_name: "ss-preview", database_id: "22c49db9-6420-4df3-9b2c-30ccbceebf6a", migrations_dir: "migrations" },
+    ]);
+    expect(previews.r2_buckets).toEqual([
+      { binding: "FILES", bucket_name: "ss-files-preview" },
+      { binding: "PRIVATE", bucket_name: "ss-private-preview" },
+    ]);
+    expect(previews.ratelimits).toEqual([
+      { name: "PASSWORD_LIMITER", namespace_id: "1101", simple: { limit: 5, period: 60 } },
+      { name: "PASSWORD_TARGET_LIMITER", namespace_id: "1102", simple: { limit: 20, period: 60 } },
+    ]);
+    expect(previews.vars).toEqual({ ...template.vars, OIDC_ISSUER: "https://auth.marcopisco.com", OIDC_CLIENT_ID: "ss-preview" });
+    expect(previews.limits).toEqual({ cpu_ms: 1000 });
+    expect(JSON.stringify([previews, previewEnv])).not.toMatch(/1fbc3bd8|"ss-files"|"ss-private"|nvld\.dev/);
+  });
+
+  it("points env.preview, for migrations and scripts, at the previews database", () => {
+    expect(previewEnv.d1_databases).toEqual(previews.d1_databases);
   });
 });
 

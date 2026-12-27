@@ -107,6 +107,19 @@ bunx wrangler d1 execute DB --remote --command "UPDATE upload_tokens SET revoked
 - **Everything:** fork [`@marpisco/design`](https://github.com/marpisco/design) and point the `@marpisco/design`
   dependency in `package.json` at your fork.
 
+## Branch previews
+
+The example environment also has a `previews` block: what `wrangler preview` binds for a branch, in place of the live
+resources (its own D1 database, buckets, rate limiters and vars), so a preview never touches live data. A binding added
+to the environment must be added there too. To migrate the test database and publish a preview, with `env.preview` naming
+that database:
+
+```
+bunx wrangler d1 migrations apply DB --remote --env preview && bunx wrangler preview --env <name> --name preview
+```
+
+A preview also needs its own domain (a route with `previews_enabled`) or `preview_urls`, and its own secrets.
+
 ## Run locally
 
 ```
