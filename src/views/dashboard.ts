@@ -123,7 +123,7 @@ function fileList(session: SessionRow, env: Env, rows: FileRow[], s: FileListSta
   const cells = rows.map((f) => {
     const base = `/dashboard/files/${encodeURIComponent(f.name)}`;
     return [
-      `<a href="${base}">${escapeHtml(f.name)}</a> <span class="ss-orig ss-meta" title="${escapeHtml(f.originalName)}">${escapeHtml(f.originalName)}</span>`,
+      `<div class="ss-file-cell"><a href="${base}">${escapeHtml(f.name)}</a> <span class="ss-orig ss-meta" title="${escapeHtml(f.originalName)}">${escapeHtml(f.originalName)}</span></div>`,
       formatSize(f.size),
       String(f.views),
       escapeHtml(accessLabel(f)),

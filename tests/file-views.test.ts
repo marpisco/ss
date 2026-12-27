@@ -85,6 +85,16 @@ describe("list view sorting", () => {
   });
 });
 
+describe("list view file cell", () => {
+  it("wraps the link and the original name, and keeps the full name in the title", async () => {
+    const originalName = "a very long original screenshot name that gets cut in the list.png";
+    await seedFile({ name: "Pub1.png", originalName });
+    const cell = /<td data-label="file">(.*?)<\/td>/s.exec(await page("/dashboard"))![1]!;
+    expect(cell).toMatch(/^<div class="ss-file-cell"><a href="\/dashboard\/files\/Pub1\.png">.*<\/div>$/s);
+    expect(cell).toContain(`title="${originalName}"`);
+  });
+});
+
 describe("view switch", () => {
   beforeEach(async () => {
     await seedFile({ name: "Pub1.png", originalName: "shot.png" });
