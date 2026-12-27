@@ -48,9 +48,9 @@
     "production": {
       "name": "ss",
       "cache": { "enabled": true },
-      // only the custom domains serve the Worker: no *.workers.dev URL and no per-version preview URLs
+      // production answers only on the custom domains; preview_urls puts branch previews on *.workers.dev
       "workers_dev": false,
-      "preview_urls": false,
+      "preview_urls": true,
       // ss.nvld.dev is the app (dashboard, uploads, sign-in); share links live on nvld.dev, so only the three share paths
       // and the page assets (ss.css, _design, served as static assets) reach the Worker. Every other nvld.dev path is the
       // ss-files R2 bucket (its custom domain).
@@ -60,9 +60,7 @@
         { "pattern": "nvld.dev/view/*", "zone_name": "nvld.dev" },
         { "pattern": "nvld.dev/go/*", "zone_name": "nvld.dev" },
         { "pattern": "nvld.dev/ss.css", "zone_name": "nvld.dev" },
-        { "pattern": "nvld.dev/_design/*", "zone_name": "nvld.dev" },
-        // serves branch previews only, never production
-        { "pattern": "ss-preview.nvld.dev", "custom_domain": true, "enabled": false, "previews_enabled": true }
+        { "pattern": "nvld.dev/_design/*", "zone_name": "nvld.dev" }
       ],
       "d1_databases": [
         {
