@@ -11,7 +11,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
-    "dev": "bun run design:copy && wrangler dev"
+    "dev": "bun run design:copy && wrangler dev",
+    "seed:preview": "bun scripts/seed-preview.ts"
   },
   "cloudflare": {
     "bindings": {
