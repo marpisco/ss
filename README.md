@@ -181,3 +181,5 @@ See [SECURITY.md](SECURITY.md). Private vulnerability reporting becomes availabl
 ## Licence
 
 GPL-3.0.
+
+<!-- preview check, do not merge -->
