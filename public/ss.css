@@ -20,6 +20,16 @@ main.d-shell:has(.ss-wide) { max-width: 1232px; }
 .ss-orig { display: inline-block; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; margin-left: 8px; }
 .ss-wide-cell { max-width: 40ch; margin-left: 0; }
 .ss-row-actions { display: flex; align-items: center; gap: 8px; }
+/* the original name takes only leftover width and the buttons stay pinned, so they never leave the scroll box */
+@media (min-width: 601px) {
+  .d-table td:has(> .ss-file-cell) { width: 100%; }
+  .ss-file-cell { display: flex; align-items: baseline; }
+  .ss-file-cell > a { flex: none; }
+  .ss-file-cell .ss-orig { flex: 1 1 0; width: 0; min-width: 12ch; max-width: none; }
+  .ss-wide .d-table:has(.ss-row-actions) th:last-child, .ss-wide .d-table td:has(> .ss-row-actions) { position: sticky; right: 0; padding-left: 4px; padding-right: 0; background: var(--bg); }
+}
+/* stacked rows: stay on the line of the "file: " label */
+@media (max-width: 600px) { .ss-file-cell { display: inline; } }
 
 /* a form row sitting on a table gets a blank line between them */
 .ss-wide form + .ss-scroll { margin-top: 1.5em; }
