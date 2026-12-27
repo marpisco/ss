@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["./*.ts", "../src/import", "../src/lib/destination.ts", "../src/lib/names.ts", "../src/lib/mime.ts", "../src/config.ts"]
+  "include": ["./*.ts", "./lib/*.ts", "../src/import", "../src/lib/destination.ts", "../src/lib/names.ts", "../src/lib/mime.ts", "../src/config.ts"]
 }

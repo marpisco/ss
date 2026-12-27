@@ -31,7 +31,9 @@ configuration and the Zipline import.
   the pull request. Its preview commands, kept in the Cloudflare settings, skip forks and Dependabot, and
   `SKIP_DEPENDENCY_INSTALL=1` there stops their code from running first: keep both, since builds hold a token that can
   change production. Published with
-  `bunx wrangler d1 migrations apply DB --remote --env preview && bunx wrangler preview --env production --name preview`.
+  `bunx wrangler d1 migrations apply DB --remote --env preview && bun run seed:preview && bunx wrangler preview --env production --name preview`.
+  `seed:preview` adds what is missing of the test data (`--local`, `--dry-run`), owned by the build variable
+  `SEED_OWNER_ID` (a `usr_` id), else whoever signed in to the preview last.
   Test data only: D1 `ss-preview`, R2 `ss-files-preview` and `ss-private-preview`, sign-in client `ss-preview` at `auth`.
   Secrets `OIDC_CLIENT_SECRET`, `UNLOCK_SECRET` and `PURGE_TOKEN` are set with
   `wrangler preview base-config secret put <NAME> --env production`. A new binding must be added to `previews` too;

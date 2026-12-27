@@ -118,6 +118,9 @@ that database:
 bunx wrangler d1 migrations apply DB --remote --env preview && bunx wrangler preview --env <name> --name preview
 ```
 
+`bun run seed:preview` adds test data to the preview database and buckets (run it after the migrations), owned by
+`SEED_OWNER_ID` or by whoever signed in to the preview last.
+
 A preview also needs its own domain (a route with `previews_enabled`) or `preview_urls`, and its own secrets.
 
 ## Run locally
